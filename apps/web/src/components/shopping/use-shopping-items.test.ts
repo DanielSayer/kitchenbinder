@@ -165,9 +165,10 @@ it("moves lines at once and undo restores each line and the rule", async () => {
     category: null,
     rule: "Pantry",
   });
-  const { onUndo } = undo.mock.calls[0]?.[1] as { onUndo: () => void };
+  const onUndo = (undo.mock.calls[0]?.[1] as { onUndo?: () => void })?.onUndo;
+  expect(onUndo).toBeTypeOf("function");
   setAisle.mockClear();
-  act(() => onUndo());
+  act(() => onUndo?.());
   await waitFor(() => expect(setAisle).toHaveBeenCalledTimes(2));
   expect(setAisle.mock.calls.map(([input]) => input)).toEqual([
     { householdId: undefined, ids: ["a"], category: null, rule: null },
