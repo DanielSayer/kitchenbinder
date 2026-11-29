@@ -126,6 +126,7 @@ function item(fields: Partial<Item> & Pick<Item, "text">): Item {
     recipeId: null,
     recipeTitle: null,
     servings: null,
+    category: null,
     position: 0,
     createdAt: new Date(0),
     ...fields,
