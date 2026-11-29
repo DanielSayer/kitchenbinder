@@ -14,6 +14,7 @@ import {
   useSensor,
 } from "@dnd-kit/core";
 import { type ReactNode, useMemo, useState, useSyncExternalStore } from "react";
+import { swallowNextClick } from "@/lib/swallow-click";
 import type { DropTarget } from "./meal-moves";
 
 const BOARD_QUERY = "(min-width: 1024px)";
@@ -45,19 +46,6 @@ const collide: CollisionDetection = (args) => {
 
 /** Phone cards only travel up and down the agenda. */
 const vertical: Modifier = ({ transform }) => ({ ...transform, x: 0 });
-
-/** A click straight after a drop belongs to the drag, not the card. */
-function swallowNextClick() {
-  const swallow = (event: MouseEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-  };
-  window.addEventListener("click", swallow, { capture: true, once: true });
-  setTimeout(
-    () => window.removeEventListener("click", swallow, { capture: true }),
-    0,
-  );
-}
 
 /**
  * Drag meals between days. Phones lift a card with a long press; the board

@@ -1,3 +1,4 @@
+import { aisleKey, type Category } from "@prep-sheet/db/shopping-plan";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -80,6 +81,61 @@ export function useShoppingItems(userId: string) {
       );
     } catch (cause) {
       toast.error(errorText(cause, "Couldn't update that item."));
+    } finally {
+      await refresh();
+    }
+  };
+  const aisleUpdate = useMutation(trpc.shopping.setAisle.mutationOptions());
+  /**
+   * Move lines to an aisle (`category`, null = automatic), and optionally
+   * remember or forget (`rule`) that aisle for their ingredient. Applied at
+   * once; the toast's Undo restores each line and the rule.
+   */
+  const moveAisle = async (
+    targets: readonly Item[],
+    change: AisleChange,
+    message?: string,
+  ) => {
+    if (!targets.length) return;
+    const ids = new Set(targets.map((item) => item.id));
+    const keys =
+      change.rule === undefined
+        ? null
+        : new Set(targets.map((item) => aisleKey(item.text, item.ingredient)));
+    client.setQueryData(listKey, (old) =>
+      old?.map((entry) => {
+        let next = entry;
+        if (ids.has(entry.id)) next = { ...next, category: change.category };
+        if (keys?.has(aisleKey(entry.text, entry.ingredient)))
+          next = { ...next, aisleRule: change.rule ?? null };
+        return next;
+      }),
+    );
+    if (message)
+      undoToast(message, {
+        id: "shopping-aisle",
+        onUndo: () => {
+          const before = new Map<Category | null, Item[]>();
+          for (const item of targets)
+            before.set(item.category, [
+              ...(before.get(item.category) ?? []),
+              item,
+            ]);
+          let first = true;
+          for (const [category, items] of before) {
+            const rule =
+              first && change.rule !== undefined
+                ? { rule: targets[0]?.aisleRule ?? null }
+                : {};
+            first = false;
+            void moveAisle(items, { category, ...rule });
+          }
+        },
+      });
+    try {
+      await aisleUpdate.mutateAsync({ householdId, ids: [...ids], ...change });
+    } catch (cause) {
+      toast.error(errorText(cause, "Couldn't move that item."));
     } finally {
       await refresh();
     }
@@ -177,8 +233,14 @@ export function useShoppingItems(userId: string) {
     submit,
     changeStatus,
     changeStatuses,
+    moveAisle,
     removeItem,
     clearBought,
     clearAll,
   };
 }
+
+export type AisleChange = {
+  category: Category | null;
+  rule?: Category | null;
+};

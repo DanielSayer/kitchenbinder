@@ -1,5 +1,9 @@
 import type { AppRouter } from "@prep-sheet/api/routers/index";
-import { aisleGroups, shoppingCategories } from "@prep-sheet/db/shopping-plan";
+import {
+  aisleGroups,
+  automaticAisle,
+  shoppingCategories,
+} from "@prep-sheet/db/shopping-plan";
 import type { MeasurePreferences } from "@prep-sheet/db/units";
 import type { inferRouterOutputs } from "@trpc/server";
 
@@ -11,13 +15,26 @@ export type Entry =
   | { item: Item }
   | { key: string; name: string; quantity: string | null; items: Item[] };
 
+/** Aisle chosen by hand: the line's own, then the household rule. */
+export function chosenAisle(item: Item) {
+  return item.category ?? item.aisleRule;
+}
+
+/** Where a line shows when grouped by aisle. */
+export function aisleOf(item: Item) {
+  return chosenAisle(item) ?? automaticAisle(item.text, item.ingredient);
+}
+
 export function shoppingGroups(
   needed: Item[],
   mode: Mode,
   measures: MeasurePreferences,
 ) {
   if (mode === "aisle") {
-    const groups = aisleGroups(needed, measures);
+    const groups = aisleGroups(
+      needed.map((item) => ({ ...item, aisle: chosenAisle(item) })),
+      measures,
+    );
     return shoppingCategories.flatMap((category) => {
       const entries = groups.flatMap(
         ({ category: aisle, ...group }): Entry[] =>

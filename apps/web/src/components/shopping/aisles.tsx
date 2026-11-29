@@ -1,4 +1,4 @@
-import type { shoppingCategories } from "@prep-sheet/db/shopping-plan";
+import type { Category } from "@prep-sheet/db/shopping-plan";
 import {
   BookOpen,
   Carrot,
@@ -15,18 +15,17 @@ import {
 import type { ReactNode } from "react";
 import type { PantryTone } from "@/components/pantry";
 
-type Category = (typeof shoppingCategories)[number];
-
-const aisles: Record<Category, { icon: LucideIcon; tone: PantryTone }> = {
-  Produce: { icon: Carrot, tone: "olive" },
-  "Meat & seafood": { icon: Fish, tone: "sage" },
-  "Dairy & eggs": { icon: Milk, tone: "plum" },
-  Bakery: { icon: Croissant, tone: "butter" },
-  Pantry: { icon: Wheat, tone: "butter" },
-  Frozen: { icon: Snowflake, tone: "sage" },
-  "Cleaning & household": { icon: SprayCan, tone: "plum" },
-  Other: { icon: ShoppingBasket, tone: "tomato" },
-};
+export const aisles: Record<Category, { icon: LucideIcon; tone: PantryTone }> =
+  {
+    Produce: { icon: Carrot, tone: "olive" },
+    "Meat & seafood": { icon: Fish, tone: "sage" },
+    "Dairy & eggs": { icon: Milk, tone: "plum" },
+    Bakery: { icon: Croissant, tone: "butter" },
+    Pantry: { icon: Wheat, tone: "butter" },
+    Frozen: { icon: Snowflake, tone: "sage" },
+    "Cleaning & household": { icon: SprayCan, tone: "plum" },
+    Other: { icon: ShoppingBasket, tone: "tomato" },
+  };
 
 /** Group heading with a tinted icon tile and a count. */
 export function AisleHeading({

@@ -1,3 +1,4 @@
+import { automaticAisle, type Category } from "@prep-sheet/db/shopping-plan";
 import {
   BookOpen,
   ChevronDown,
@@ -19,6 +20,7 @@ import { authClient } from "@/lib/auth-client";
 import { ErrorNotice, LoadingState } from "../feedback";
 import { MealListNotice } from "../planner/plan-shop";
 import { RecipePicker } from "./add-recipes";
+import { AisleDrag, DragRow, type RowDrag } from "./aisle-drag";
 import { AisleHeading, ShopProgress } from "./aisles";
 import { ShoppingListAction } from "./generated-list";
 import { ItemSheet } from "./item-sheet";
@@ -56,6 +58,7 @@ function ListScreen({ userId }: { userId: string }) {
     submit,
     changeStatus,
     changeStatuses,
+    moveAisle,
     removeItem,
     clearBought,
     clearAll,
@@ -111,13 +114,14 @@ function ListScreen({ userId }: { userId: string }) {
   const noteFor = (item: Item) =>
     mode === "aisle" ? (item.recipeTitle ?? addedBy(item)) : addedBy(item);
   const firstNeeded = needed[0]?.id;
-  const row = (item: Item) => (
+  const row = (item: Item, lift?: RowDrag) => (
     <ShopRow
       key={item.id}
       item={item}
       note={noteFor(item)}
       swipeable={item.status === "needed"}
       nudge={nudge && item.id === firstNeeded}
+      lift={lift}
       onToggle={() =>
         void changeStatus(
           item,
@@ -140,8 +144,29 @@ function ListScreen({ userId }: { userId: string }) {
   );
   // By aisle, lines of one item that add up share a row with their total.
   const groups = shoppingGroups(needed, mode, measures);
-  const entryRow = (entry: Entry) => {
-    if ("item" in entry) return row(entry.item);
+  // By aisle, a long press on touch lifts a row to move it to another aisle.
+  const entryRow = (entry: Entry, aisle?: Category) => {
+    const lines = "item" in entry ? [entry.item] : entry.items;
+    const id = "item" in entry ? entry.item.id : entry.key;
+    const render = (lift?: RowDrag) => entryFace(entry, lift);
+    return aisle ? (
+      <DragRow
+        key={id}
+        id={id}
+        data={{
+          ids: lines.map((item) => item.id),
+          name: "item" in entry ? entry.item.text : entry.name,
+          aisle,
+        }}
+      >
+        {render}
+      </DragRow>
+    ) : (
+      <Fragment key={id}>{render()}</Fragment>
+    );
+  };
+  const entryFace = (entry: Entry, lift?: RowDrag) => {
+    if ("item" in entry) return row(entry.item, lift);
     const [first] = entry.items;
     if (!first) return null;
     const open = expanded.has(entry.key);
@@ -149,12 +174,13 @@ function ListScreen({ userId }: { userId: string }) {
       ...new Set(entry.items.flatMap((item) => item.recipeTitle ?? [])),
     ];
     return (
-      <Fragment key={entry.key}>
+      <>
         <ShopRow
           item={first}
           label={entry.name}
           quantity={entry.quantity}
           expanded={open}
+          lift={lift}
           note={
             recipes.length ? recipes.join(", ") : `${entry.items.length} lines`
           }
@@ -181,10 +207,25 @@ function ListScreen({ userId }: { userId: string }) {
         />
         {open && (
           <li className="shop-lines">
-            <ul className="shop-list">{entry.items.map(row)}</ul>
+            <ul className="shop-list">
+              {entry.items.map((item) => row(item))}
+            </ul>
           </li>
         )}
-      </Fragment>
+      </>
+    );
+  };
+  const dropOnAisle = (ids: readonly string[], name: string, to: Category) => {
+    const targets = items.filter((item) => ids.includes(item.id));
+    const [first] = targets;
+    if (!first) return;
+    // Back to where it would go anyway: drop the line's own choice.
+    const fallback =
+      first.aisleRule ?? automaticAisle(first.text, first.ingredient);
+    void moveAisle(
+      targets,
+      { category: to === fallback ? null : to },
+      `Moved ${name} to ${to}`,
     );
   };
   const openPicker = () => {
@@ -286,29 +327,39 @@ function ListScreen({ userId }: { userId: string }) {
                   />
                 )
               )}
-              {groups.map((group) => (
-                <section
-                  className="shop-group"
-                  key={group.key}
-                  aria-labelledby={`shop-${group.key}`}
-                >
-                  <AisleHeading
-                    id={`shop-${group.key}`}
-                    title={group.title}
-                    category={group.category}
-                    kind={group.key === "other" ? "manual" : "recipe"}
-                    count={group.entries.length}
-                  />
-                  <ul className="shop-list">{group.entries.map(entryRow)}</ul>
-                </section>
-              ))}
+              <AisleDrag
+                onDrop={(data, to) => dropOnAisle(data.ids, data.name, to)}
+              >
+                {groups.map((group) => (
+                  <section
+                    className="shop-group"
+                    key={group.key}
+                    aria-labelledby={`shop-${group.key}`}
+                  >
+                    <AisleHeading
+                      id={`shop-${group.key}`}
+                      title={group.title}
+                      category={group.category}
+                      kind={group.key === "other" ? "manual" : "recipe"}
+                      count={group.entries.length}
+                    />
+                    <ul className="shop-list">
+                      {group.entries.map((entry) =>
+                        entryRow(entry, group.category),
+                      )}
+                    </ul>
+                  </section>
+                ))}
+              </AisleDrag>
               {owned.length > 0 && (
                 <details className="shop-done">
                   <summary>
                     <ChevronDown size={18} aria-hidden="true" />
                     Have it ({owned.length})
                   </summary>
-                  <ul className="shop-list">{owned.map(row)}</ul>
+                  <ul className="shop-list">
+                    {owned.map((item) => row(item))}
+                  </ul>
                 </details>
               )}
               {bought.length > 0 && (
@@ -317,7 +368,9 @@ function ListScreen({ userId }: { userId: string }) {
                     <ChevronDown size={18} aria-hidden="true" />
                     Bought ({bought.length})
                   </summary>
-                  <ul className="shop-list">{bought.map(row)}</ul>
+                  <ul className="shop-list">
+                    {bought.map((item) => row(item))}
+                  </ul>
                   <button
                     type="button"
                     className="button button-small button-ghost shop-clear"
@@ -467,6 +520,9 @@ function ListScreen({ userId }: { userId: string }) {
               setEditingOpen(false);
               removeItem(editingItem);
             }}
+            onAisle={(change, message) =>
+              void moveAisle([editingItem], change, message)
+            }
           />
         )}
       </main>
