@@ -1,14 +1,18 @@
+import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
+  check,
   index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
 import type { Ingredient } from "../ingredients";
-import type { ShoppingPlan } from "../shopping-plan";
+import { type ShoppingPlan, shoppingCategories } from "../shopping-plan";
 import { user } from "./auth";
 import { household } from "./household";
 
@@ -31,12 +35,47 @@ export const shoppingItem = pgTable(
     recipeId: uuid("recipe_id"),
     recipeTitle: text("recipe_title"),
     servings: text("servings"),
+    /** Aisle chosen by hand for this line; null = household rule or automatic. */
+    category: text("category", { enum: shoppingCategories }),
     position: integer("position").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
-  (table) => [index("shopping_item_household_idx").on(table.householdId)],
+  (table) => [
+    index("shopping_item_household_idx").on(table.householdId),
+    check("shopping_item_category_check", categoryCheck(table.category)),
+  ],
+);
+
+const categoryList = sql.raw(
+  shoppingCategories.map((value) => `'${value}'`).join(", "),
+);
+function categoryCheck(column: AnyPgColumn) {
+  return sql`${column} IS NULL OR ${column} IN (${categoryList})`;
+}
+
+/** A household's chosen aisle for one ingredient, applied to every line of it. */
+export const shoppingAisleRule = pgTable(
+  "shopping_aisle_rule",
+  {
+    householdId: uuid("household_id")
+      .notNull()
+      .references(() => household.id, { onDelete: "cascade" }),
+    /** Normalised parsed ingredient name, see `aisleKey`. */
+    ingredientKey: text("ingredient_key").notNull(),
+    category: text("category", { enum: shoppingCategories }).notNull(),
+    updatedBy: text("updated_by").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.householdId, table.ingredientKey] }),
+    check("shopping_aisle_rule_category_check", categoryCheck(table.category)),
+  ],
 );
 
 export const shoppingPlan = pgTable("shopping_plan", {

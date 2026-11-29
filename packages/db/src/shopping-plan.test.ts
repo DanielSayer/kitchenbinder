@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   aisleGroups,
+  aisleKey,
+  automaticAisle,
   categoriseGrocery,
   combinedQuantity,
   generateShoppingPlan,
@@ -223,5 +225,44 @@ describe("groceryGroup", () => {
       key: null,
       name: "salt to taste",
     });
+  });
+});
+
+describe("aisles chosen by hand", () => {
+  it("keys rules by the parsed ingredient, not its amount or preparation", () => {
+    expect(aisleKey("400 g tin butter beans, drained")).toBe(
+      aisleKey("2 cans Butter  Beans"),
+    );
+    expect(aisleKey("mystery grocery")).toBe("mystery grocery");
+  });
+
+  it("puts a line in its chosen aisle and still combines matching lines", () => {
+    const groups = aisleGroups([
+      { id: "a", text: "200 g butter beans", aisle: "Pantry" },
+      { id: "b", text: "100 g butter beans", aisle: "Pantry" },
+      { id: "c", text: "50 g butter" },
+    ]);
+    expect(automaticAisle("200 g butter beans")).toBe("Dairy & eggs");
+    expect(
+      groups.map(({ category, items, quantity }) => ({
+        category,
+        ids: items.map((item) => item.id),
+        quantity,
+      })),
+    ).toEqual([
+      { category: "Dairy & eggs", ids: ["c"], quantity: "50 g" },
+      { category: "Pantry", ids: ["a", "b"], quantity: "300 g" },
+    ]);
+  });
+
+  it("keeps lines in different aisles apart", () => {
+    const groups = aisleGroups([
+      { id: "a", text: "200 g tofu", aisle: "Produce" },
+      { id: "b", text: "100 g tofu" },
+    ]);
+    expect(groups.map((group) => group.category)).toEqual([
+      "Produce",
+      "Pantry",
+    ]);
   });
 });
