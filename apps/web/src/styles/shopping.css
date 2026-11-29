@@ -74,7 +74,7 @@
   width: 28px;
   height: 28px;
   border-radius: 9px;
-  background: var(--hc-soft);
+  background: var(--icon-bg, var(--hc-soft));
   color: var(--hc);
 }
 .shop-aisle h2 {
@@ -448,6 +448,7 @@
   pointer-events: none;
 }
 .shop-aisle-option:has(input:checked) {
+  --icon-bg: var(--card);
   border-color: var(--hc);
   background: var(--hc-soft);
   color: var(--hc);
@@ -575,6 +576,7 @@
   opacity: 0.4;
 }
 .shop-dock-tile[data-over] {
+  --icon-bg: var(--card);
   border-color: var(--hc);
   background: var(--hc-soft);
   color: var(--hc);
@@ -960,8 +962,4 @@
 /* Lines behind a combined row, shown when it is expanded. */
 .shop-lines {
   padding-left: 28px;
-}
-.shop-aisle-option:has(input:checked) .shop-aisle-icon,
-.shop-dock-tile[data-over] .shop-aisle-icon {
-  background: var(--card);
 }
