@@ -118,7 +118,8 @@ async function seed(client: pg.Client) {
 }
 // Stable projections across 0008, which moves personal plans/lists to households,
 // 0009, which adds empty photo columns, 0012, which adds empty recipe IDs, and
-// 0014, which adds parsed ingredients and flags recipes for parsing.
+// 0014, which adds parsed ingredients and flags recipes for parsing, and
+// 0018, which adds empty shopping aisle choices.
 const projections: [string, string][] = [
   ["user", "row_to_json(t)::jsonb"],
   [
@@ -132,7 +133,7 @@ const projections: [string, string][] = [
   ["meal_planner", "row_to_json(t)::jsonb - 'user_id' - 'household_id' - 'id'"],
   [
     "shopping_item",
-    "row_to_json(t)::jsonb - 'user_id' - 'added_by' - 'household_id' - 'ingredient'",
+    "row_to_json(t)::jsonb - 'user_id' - 'added_by' - 'household_id' - 'ingredient' - 'category'",
   ],
   ["billing_account", "row_to_json(t)::jsonb"],
   ["ai_spend", "row_to_json(t)::jsonb"],
@@ -848,7 +849,7 @@ it.each([6, 7])(
       expect(
         (
           await client.query(
-            "SELECT row_to_json(t)::jsonb - 'added_by' - 'ingredient' AS data FROM shopping_item t WHERE household_id=$1",
+            "SELECT row_to_json(t)::jsonb - 'added_by' - 'ingredient' - 'category' AS data FROM shopping_item t WHERE household_id=$1",
             [shared],
           )
         ).rows,

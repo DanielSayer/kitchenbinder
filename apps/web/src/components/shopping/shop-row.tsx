@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import { useMeasurePreferences } from "@/components/preferences";
+import type { RowDrag } from "./aisle-drag";
 import type { Item } from "./shopping-groups";
 
 const SWIPE_COMMIT_PX = 96;
@@ -13,6 +14,7 @@ const SWIPE_COMMIT_PX = 96;
 /**
  * One list row. Tap to tick; swipe left (or the Have it button, shown on
  * desktop and to keyboard/screen-reader users) to mark it already at home.
+ * With `lift`, a long press on touch lifts it to move to another aisle.
  */
 export function ShopRow({
   item,
@@ -22,6 +24,7 @@ export function ShopRow({
   note,
   swipeable,
   nudge,
+  lift,
   onToggle,
   onHave,
   onNeed,
@@ -37,6 +40,7 @@ export function ShopRow({
   note?: string | null;
   swipeable: boolean;
   nudge?: boolean;
+  lift?: RowDrag;
   onToggle: () => void;
   onHave: () => void;
   onNeed: () => void;
@@ -48,6 +52,9 @@ export function ShopRow({
   const drag = useRef<{ x: number; y: number; axis?: "x" } | null>(null);
   const offset = useRef(0);
   const swiped = useRef(false);
+  // A lifted row is moving to an aisle: the same finger mustn't swipe it.
+  const lifted = useRef(false);
+  lifted.current = lift?.lifted ?? false;
   const move = (value: number) => {
     offset.current = value;
     setDx(value);
@@ -61,6 +68,10 @@ export function ShopRow({
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const current = drag.current;
     if (!current) return;
+    if (lifted.current) {
+      onPointerCancel();
+      return;
+    }
     const mx = event.clientX - current.x;
     const my = event.clientY - current.y;
     if (!current.axis) {
@@ -96,7 +107,13 @@ export function ShopRow({
   const measures = useMeasurePreferences();
   const name = label ?? item.text;
   return (
-    <li className="shop-item" data-nudge={nudge || undefined}>
+    <li
+      ref={lift?.ref}
+      {...lift?.listeners}
+      className="shop-item"
+      data-nudge={nudge || undefined}
+      data-lifted={lift?.lifted || undefined}
+    >
       {swipeable && (
         <div className="shop-under" aria-hidden="true">
           <House size={18} />

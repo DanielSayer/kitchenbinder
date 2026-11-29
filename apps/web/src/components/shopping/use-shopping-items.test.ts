@@ -7,10 +7,12 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Item } from "./shopping-groups";
 import { useShoppingItems } from "./use-shopping-items";
 
-const { addItem, updateItem, undo } = vi.hoisted(() => ({
+const { addItem, updateItem, setAisle, undo, serverItems } = vi.hoisted(() => ({
   addItem: vi.fn<(input: { id: string; text: string }) => Promise<void>>(),
   updateItem: vi.fn<() => Promise<void>>(),
+  setAisle: vi.fn<(input: object) => Promise<void>>(),
   undo: vi.fn(),
+  serverItems: { current: [] as Item[] },
 }));
 vi.mock("@/components/households/household-context", () => ({
   useHouseholdScope: () => undefined,
@@ -26,7 +28,7 @@ vi.mock("@/utils/trpc", () => ({
         queryKey: () => ["shopping", "list"],
         queryOptions: () => ({
           queryKey: ["shopping", "list"],
-          queryFn: async (): Promise<Item[]> => [],
+          queryFn: async (): Promise<Item[]> => serverItems.current,
           staleTime: Number.POSITIVE_INFINITY,
         }),
       },
@@ -37,6 +39,7 @@ vi.mock("@/utils/trpc", () => ({
         }),
       },
       updateItem: { mutationOptions: () => ({ mutationFn: updateItem }) },
+      setAisle: { mutationOptions: () => ({ mutationFn: setAisle }) },
     },
   }),
 }));
@@ -56,6 +59,7 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   vi.resetAllMocks();
+  serverItems.current = [];
 });
 
 it("restores failed quick entry with the original retry ID", async () => {
@@ -114,3 +118,60 @@ it.each(["success", "failure"])(
     expect(localStorage.getItem("shopping:user-a:new")).toBe("Bread");
   },
 );
+
+function line(fields: Partial<Item> & Pick<Item, "id" | "text">): Item {
+  return {
+    householdId: "household",
+    addedBy: "user-a",
+    ingredient: null,
+    status: "needed",
+    recipeId: null,
+    recipeTitle: null,
+    servings: null,
+    category: null,
+    position: 0,
+    createdAt: new Date(0),
+    plannedMealId: null,
+    aisleRule: null,
+    ...fields,
+  } as Item;
+}
+
+it("moves lines at once and undo restores each line and the rule", async () => {
+  const a = line({ id: "a", text: "200 g butter beans" });
+  const b = line({ id: "b", text: "1 can butter beans", category: "Other" });
+  const c = line({ id: "c", text: "Butter beans" });
+  serverItems.current = [a, b, c];
+  setAisle.mockResolvedValue();
+  const { result, client } = mount();
+  await waitFor(() => expect(result.current.items).toHaveLength(3));
+  let pending: Promise<void> | undefined;
+  act(() => {
+    pending = result.current.moveAisle(
+      [a, b],
+      { category: null, rule: "Pantry" },
+      "Butter beans will always go in Pantry",
+    );
+  });
+  expect(
+    client
+      .getQueryData<Item[]>(["shopping", "list"])
+      ?.map(({ category, aisleRule }) => ({ category, aisleRule })),
+  ).toEqual(Array(3).fill({ category: null, aisleRule: "Pantry" }));
+  await act(() => pending);
+  expect(setAisle.mock.calls[0]?.[0]).toEqual({
+    householdId: undefined,
+    ids: ["a", "b"],
+    category: null,
+    rule: "Pantry",
+  });
+  const onUndo = (undo.mock.calls[0]?.[1] as { onUndo?: () => void })?.onUndo;
+  expect(onUndo).toBeTypeOf("function");
+  setAisle.mockClear();
+  act(() => onUndo?.());
+  await waitFor(() => expect(setAisle).toHaveBeenCalledTimes(2));
+  expect(setAisle.mock.calls.map(([input]) => input)).toEqual([
+    { householdId: undefined, ids: ["a"], category: null, rule: null },
+    { householdId: undefined, ids: ["b"], category: "Other" },
+  ]);
+});

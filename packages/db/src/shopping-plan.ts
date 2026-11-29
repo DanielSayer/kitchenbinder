@@ -20,7 +20,7 @@ export const shoppingCategories = [
   "Cleaning & household",
   "Other",
 ] as const;
-type Category = (typeof shoppingCategories)[number];
+export type Category = (typeof shoppingCategories)[number];
 export type ShoppingPlan = {
   groups: { category: Category; name: string; itemIds: string[] }[];
 };
@@ -177,9 +177,13 @@ export function combinedQuantity(
  * A line's aisle, and the key and name it shares with other lines of the
  * same item that add up to one total (null key when it can't be added).
  */
-export function groceryGroup(text: string, ingredient?: Ingredient | null) {
+export function groceryGroup(
+  text: string,
+  ingredient?: Ingredient | null,
+  aisle?: Category | null,
+) {
   const parsed = parseGrocery(text, ingredient);
-  const category = categoriseGrocery(parsed ? parsed.name : text);
+  const category = aisle ?? categoriseGrocery(parsed ? parsed.name : text);
   return parsed
     ? {
         category,
@@ -189,7 +193,27 @@ export function groceryGroup(text: string, ingredient?: Ingredient | null) {
     : { category, key: null, name: text };
 }
 
-type AisleLine = { id: string; text: string; ingredient?: Ingredient | null };
+/**
+ * The ingredient a household aisle rule applies to: the parsed item name
+ * ("butter beans" for "400 g tin butter beans, drained"), else the text.
+ */
+export function aisleKey(text: string, ingredient?: Ingredient | null) {
+  const name = (ingredient ?? parseIngredient(text))?.item ?? text;
+  return name.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 200);
+}
+
+/** A line's automatic aisle, ignoring any choice made by hand. */
+export function automaticAisle(text: string, ingredient?: Ingredient | null) {
+  return groceryGroup(text, ingredient).category;
+}
+
+type AisleLine = {
+  id: string;
+  text: string;
+  ingredient?: Ingredient | null;
+  /** Aisle chosen by hand or by a household rule; overrides the automatic one. */
+  aisle?: Category | null;
+};
 export type AisleGroup<T extends AisleLine> = {
   category: Category;
   key: string;
@@ -220,7 +244,11 @@ export function aisleGroups<T extends AisleLine>(
 ): AisleGroup<T>[] {
   const groups = new Map<string, AisleGroup<T>>();
   for (const item of items) {
-    const { category, key, name } = groceryGroup(item.text, item.ingredient);
+    const { category, key, name } = groceryGroup(
+      item.text,
+      item.ingredient,
+      item.aisle,
+    );
     const id = key ?? `line:${item.id}`;
     const existing = groups.get(id);
     if (existing) existing.items.push(item);

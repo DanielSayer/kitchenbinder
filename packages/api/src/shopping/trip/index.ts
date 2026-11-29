@@ -8,6 +8,7 @@ export {
   aisleList,
   checkAisleGroup,
   generateAisleList,
+  refreshAisleList,
 } from "./aisle-list";
 export { checkCapacity } from "./capacity";
 export { type ShoppingTrip, tripIsStale } from "./demands";

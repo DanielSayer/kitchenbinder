@@ -15,6 +15,8 @@ import {
 import { protectedProcedure, router } from "../index";
 import { pickerInput, pickerRecipe, shoppingRecipePage } from "../recipes/list";
 import { addLines, addLinesInput, itemText } from "../shopping/add-lines";
+import { aisleRules, ruleFor } from "../shopping/aisle-rules";
+import { setAisle, setAisleInput } from "../shopping/set-aisle";
 import {
   aisleList,
   checkAisleGroup,
@@ -76,6 +78,7 @@ export const shoppingRouter = router({
         input.householdId,
       );
       const plannedSources = await plannedMeals(db, householdId);
+      const rules = await aisleRules(db, householdId);
       const items = await db
         .select()
         .from(shoppingItem)
@@ -89,6 +92,8 @@ export const shoppingRouter = router({
       return items.map((item) => ({
         ...item,
         plannedMealId: plannedSources.get(item.id) ?? null,
+        /** The household's aisle for this ingredient, if one was chosen. */
+        aisleRule: ruleFor(item, rules),
       }));
     }),
   recipes: protectedProcedure
@@ -207,6 +212,11 @@ export const shoppingRouter = router({
               "This item is no longer on your list. Refresh the list to continue.",
           });
       }),
+    ),
+  setAisle: protectedProcedure
+    .input(setAisleInput)
+    .mutation(({ ctx, input }) =>
+      db.transaction((tx) => setAisle(tx, ctx.session.user.id, input)),
     ),
   removeItem: protectedProcedure.input(itemId).mutation(({ ctx, input }) =>
     db.transaction(async (tx) => {
