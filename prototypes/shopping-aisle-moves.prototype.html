@@ -1,0 +1,727 @@
+<!doctype html>
+<!--
+  Throwaway UX study: letting people fix a miscategorised shopping item by moving it to another aisle.
+  Four variants on one list, phone + desktop. Open directly; no dependencies or live services.
+  Tokens copied from apps/web/src/styles/brand.css + shopping.css. Sample misfires are real
+  categoriseGrocery() output (butter beans -> Dairy, milk chocolate -> Dairy, gnocchi -> Other).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kitchenbinder · Shopping aisle moves</title>
+<style>
+:root{
+  --paper:#f7f0e3;--oat:#eee3cf;--card:#fffbf4;--line:#e3d5be;--ink:#2b1d14;--ink-2:#6e5a49;--ink-3:#a08b77;
+  --tomato:#c2412d;--tomato-press:#a2321f;--tomato-soft:#f6dcd3;--on-tomato:#fff7ee;--olive:#5e6b2f;--olive-soft:#e4e5c8;
+  --butter:#edb94a;--butter-soft:#f8eacb;--butter-ink:#8a5d0a;--plum:#6d3b4e;--plum-soft:#ebdae0;--sage:#3f6b5c;--sage-soft:#dce8e1;
+  --control-line:#d4c2a5;--sans:"Nunito Variable","Nunito",-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --r-s:10px;--r-m:16px;--r-l:24px;--r-pill:999px;
+  --e2:0 6px 16px -6px rgba(60,35,20,.18),0 2px 4px rgba(60,35,20,.05);--e3:0 -10px 40px -10px rgba(60,35,20,.3);--scrim:rgba(30,20,15,.38);
+  --ease:cubic-bezier(.2,.8,.2,1);--spring:cubic-bezier(.32,.72,0,1);--t-base:240ms;--t-sheet:420ms;
+  --focus-outline:3px solid var(--tomato);
+}
+*{box-sizing:border-box}
+body{margin:0;background:#e9e1d2;color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:var(--focus-outline);outline-offset:2px}
+h1,h2,h3,p{margin:0}
+.vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+svg{flex:none}
+
+/* Study chrome */
+.chrome{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:12px 20px;background:#2b1d14;color:#f7ebdd}
+.chrome b{font-weight:900;letter-spacing:-.3px}
+.tabs,.vp{display:flex;gap:4px;padding:3px;border-radius:var(--r-pill);background:#45362b}
+.tabs button,.vp button{border:0;background:none;padding:7px 14px;border-radius:var(--r-pill);font-size:13px;font-weight:700;color:#bfa994}
+.tabs button[aria-pressed=true],.vp button[aria-pressed=true]{background:#f7ebdd;color:#2b1d14}
+.chrome .spacer{flex:1}
+.chrome .reset{border:1px solid #45362b;background:none;color:#bfa994;border-radius:var(--r-pill);padding:6px 12px;font-size:13px}
+.rules{font-size:12px;color:#bfa994}
+.stage{display:flex;gap:28px;align-items:flex-start;justify-content:center;padding:24px 20px 60px;flex-wrap:wrap}
+.notes{flex:0 1 340px;font-size:14px;line-height:1.55;color:var(--ink-2)}
+.notes h2{font:900 22px/1.15 var(--sans);color:var(--ink);letter-spacing:-.4px;margin-bottom:6px}
+.notes .tag{display:inline-block;font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:var(--tomato);margin-bottom:6px}
+.notes h3{font:800 13px/1.3 var(--sans);color:var(--ink);margin:16px 0 4px;text-transform:uppercase;letter-spacing:.6px}
+.notes ul{margin:0;padding-left:18px}
+.notes li{margin:3px 0}
+.notes .try{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);padding:12px 14px;margin-top:12px}
+.notes code{font-size:12px;background:var(--oat);padding:1px 5px;border-radius:5px}
+
+/* Device frame */
+.device{position:relative;overflow:hidden;background:var(--paper);box-shadow:0 30px 60px -30px rgba(60,35,20,.45),0 0 0 1px var(--line)}
+.device[data-vp=desktop]{width:min(820px,100%);height:calc(100vh - 110px);min-height:620px;border-radius:18px}
+.device[data-vp=phone]{width:390px;height:812px;border-radius:44px;box-shadow:0 30px 60px -30px rgba(60,35,20,.45),0 0 0 10px #2b1d14}
+.scroller{position:absolute;inset:0;overflow-y:auto;overscroll-behavior:contain}
+.device[data-vp=phone] .scroller{padding-top:28px}
+.shop-page{max-width:760px;margin:auto;padding:28px 30px 140px}
+.device[data-vp=phone] .shop-page{padding:18px 16px 150px}
+
+/* Page header (mirrors real page) */
+.head{display:flex;align-items:flex-start;gap:12px}
+.head h1{font:900 34px/1.05 var(--sans);letter-spacing:-1px;flex:1}
+.device[data-vp=phone] .head h1{font-size:30px}
+.sub{color:var(--ink-2);font-size:15px;margin-top:6px}
+.pill-btn{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 16px;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--card);font-weight:700;font-size:14px}
+.pill-btn[data-on]{background:var(--ink);border-color:var(--ink);color:var(--card)}
+.icon-btn{display:grid;place-items:center;width:40px;height:40px;border:0;border-radius:50%;background:none;color:var(--ink-2)}
+.icon-btn:hover{background:var(--oat)}
+.shop-progress{display:flex;align-items:center;gap:12px;margin-top:16px;font-size:14px;color:var(--ink-2)}
+.shop-progress b{color:var(--ink)}
+.shop-progress-bar{flex:1;height:6px;border-radius:3px;background:var(--oat);overflow:hidden}
+.shop-progress-bar i{display:block;height:100%;background:var(--olive);border-radius:3px;transition:width var(--t-sheet) var(--spring)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin-top:14px;border-radius:var(--r-pill);background:var(--oat)}
+.seg button{border:0;background:none;min-height:40px;border-radius:var(--r-pill);font-weight:700;font-size:14px;color:var(--ink-2)}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:var(--e2)}
+.hint{margin-top:10px;font-size:13px;color:var(--ink-3)}
+
+/* Groups */
+.shop-group{margin-top:22px;border-radius:var(--r-m);transition:background var(--t-base) var(--ease),box-shadow var(--t-base) var(--ease)}
+.shop-aisle{--hc:var(--tomato);--hc-soft:var(--tomato-soft);display:flex;align-items:center;gap:10px;margin:0 4px 8px}
+[data-tone=olive]{--hc:var(--olive);--hc-soft:var(--olive-soft)}
+[data-tone=sage]{--hc:var(--sage);--hc-soft:var(--sage-soft)}
+[data-tone=plum]{--hc:var(--plum);--hc-soft:var(--plum-soft)}
+[data-tone=butter]{--hc:var(--butter-ink);--hc-soft:var(--butter-soft)}
+[data-tone=tomato]{--hc:var(--tomato);--hc-soft:var(--tomato-soft)}
+.shop-aisle-icon{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:var(--hc-soft);color:var(--hc)}
+.shop-aisle h2{flex:1;font:800 17px/1.2 var(--sans)}
+.shop-aisle-count{font-size:12px;font-weight:600;color:var(--ink-3)}
+.shop-list{margin:0;padding:0;list-style:none;overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:var(--r-m)}
+.shop-item{position:relative;background:var(--card);transition:opacity var(--t-base) var(--ease)}
+.shop-item+.shop-item::before{content:"";position:absolute;top:0;left:54px;right:0;height:1px;background:var(--line);z-index:2}
+.shop-row{position:relative;display:flex;align-items:center;gap:4px;min-height:56px;padding-right:4px;background:var(--card)}
+.shop-tick{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 8px 8px 14px;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.shop-check{flex:none;display:grid;place-items:center;width:28px;height:28px;border:2px solid var(--control-line);border-radius:50%;background:var(--card);color:transparent}
+.shop-item[data-done] .shop-check{border-color:var(--olive);background:var(--olive);color:#fff}
+.shop-item[data-done] .shop-name{color:var(--ink-3);text-decoration:line-through}
+.shop-text{min-width:0;display:flex;flex-direction:column;gap:1px}
+.shop-name{font-weight:700;font-size:16px;overflow-wrap:anywhere}
+.shop-text small{font-size:12.5px;color:var(--ink-2)}
+.moved{display:inline-flex;align-items:center;gap:3px;color:var(--ink-3);font-weight:700}
+.shop-have{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--card);font-size:13px;font-weight:700;color:var(--ink-2)}
+.device[data-vp=phone] .shop-have{display:none}
+.shop-more{width:40px;height:40px}
+
+/* Variant A/B: grip + drag */
+.grip{display:grid;place-items:center;width:22px;height:40px;margin-left:4px;margin-right:-10px;border:0;border-radius:8px;background:none;color:var(--ink-3);cursor:grab;touch-action:none;opacity:0;transition:opacity var(--t-base) var(--ease)}
+.shop-row:hover .grip,.grip:focus-visible,.grip[data-held]{opacity:1}
+.grip:hover{background:var(--oat);color:var(--ink-2)}
+.device[data-vp=phone] .grip{position:absolute;opacity:0;pointer-events:none;width:1px;overflow:hidden}
+.device[data-vp=phone] .grip:focus-visible{position:relative;width:22px;opacity:1}
+.device.dragging,.device.dragging *{cursor:grabbing!important;user-select:none;-webkit-user-select:none}
+.device.dragging .scroller{touch-action:none}
+.shop-item[data-source]{opacity:.35}
+.shop-item[data-pressing] .shop-row{animation:press 380ms linear forwards}
+@keyframes press{to{background:var(--oat)}}
+.device.dragging[data-variant=drag] .shop-group[data-drop]:not([data-origin]),.device.kbd[data-variant=drag] .shop-group[data-drop]:not([data-origin]){background:rgba(238,227,207,.55);box-shadow:0 0 0 6px rgba(238,227,207,.55),0 0 0 8px var(--line)}
+.shop-group[data-over]{background:var(--hc-soft)!important;box-shadow:0 0 0 6px var(--hc-soft),0 0 0 8px var(--hc)!important}
+.shop-group[data-over] .shop-list{border-color:var(--hc)}
+.shop-group{--hc:var(--tomato);--hc-soft:var(--tomato-soft)}
+.slot{display:none}
+.device.dragging[data-variant=drag] .slot,.device.kbd[data-variant=drag] .slot{display:block}
+.slot .slot-drop{display:flex;align-items:center;justify-content:center;min-height:48px;border:2px dashed var(--control-line);border-radius:var(--r-m);color:var(--ink-3);font-size:13px;font-weight:700}
+.slot[data-over] .slot-drop{border-color:var(--hc);color:var(--hc)}
+.ghost{position:absolute;z-index:40;left:0;top:0;pointer-events:none;display:none;align-items:center;gap:10px;padding:10px 14px 10px 10px;max-width:280px;border-radius:var(--r-m);background:var(--card);box-shadow:0 18px 40px -12px rgba(60,35,20,.45),0 0 0 1px var(--line);transform-origin:20px 50%;font-weight:800;font-size:15px}
+.ghost[data-on]{display:flex;animation:lift 180ms var(--spring)}
+@keyframes lift{from{transform:var(--pos) scale(.96)}}
+.ghost .to{display:block;font-size:12px;font-weight:700;color:var(--ink-3)}
+.ghost .to[data-has]{color:var(--tomato)}
+.ghost .gi{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--oat);color:var(--ink-2)}
+
+/* Variant B: dock */
+.dock{position:absolute;left:0;right:0;bottom:0;z-index:30;padding:14px 14px 18px;background:rgba(255,251,244,.96);backdrop-filter:blur(8px);border-top:1px solid var(--line);box-shadow:var(--e3);transform:translateY(105%);transition:transform var(--t-sheet) var(--spring)}
+.device[data-vp=phone] .dock{padding-bottom:34px}
+.dock[data-on]{transform:none}
+.dock p{font-size:12px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--ink-3);margin:0 4px 10px}
+.dock-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.dock-chip{--hc:var(--tomato);--hc-soft:var(--tomato-soft);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:74px;padding:8px 4px;border:1.5px solid var(--line);border-radius:var(--r-m);background:var(--card);font-size:12px;font-weight:800;text-align:center;line-height:1.15;transition:transform 140ms var(--ease),background 140ms,border-color 140ms}
+.dock-chip .shop-aisle-icon{width:30px;height:30px}
+.dock-chip[data-origin]{opacity:.4}
+.dock-chip[data-over]{transform:scale(1.06);background:var(--hc-soft);border-color:var(--hc);color:var(--hc)}
+
+/* Toast */
+.toast{position:absolute;left:50%;bottom:22px;z-index:35;display:flex;align-items:center;gap:6px;width:max-content;max-width:calc(100% - 24px);padding:8px 8px 8px 16px;border-radius:var(--r-m);background:var(--ink);color:#f7ebdd;font-size:14px;box-shadow:var(--e2);transform:translate(-50%,160%);transition:transform var(--t-sheet) var(--spring)}
+.device[data-vp=phone] .toast{bottom:34px}
+.toast[data-on]{transform:translate(-50%,0)}
+.toast span{flex:1;min-width:0;padding-right:6px}
+.toast button{border:0;background:none;color:#f7ebdd;font-weight:800;min-height:36px;padding:0 10px;border-radius:var(--r-s)}
+.toast button:hover{background:#45362b}
+.toast .always{color:var(--butter)}
+
+/* Sheet */
+.scrim{position:absolute;inset:0;z-index:44;background:var(--scrim);opacity:0;pointer-events:none;transition:opacity var(--t-base)}
+.scrim[data-on]{opacity:1;pointer-events:auto}
+.sheet{position:absolute;z-index:45;left:0;right:0;bottom:0;max-height:88%;overflow:auto;padding:10px 20px 22px;border-radius:var(--r-l) var(--r-l) 0 0;background:var(--card);box-shadow:var(--e3);transform:translateY(105%);transition:transform var(--t-sheet) var(--spring)}
+.device[data-vp=desktop] .sheet{left:50%;right:auto;bottom:auto;top:50%;width:440px;border-radius:var(--r-l);transform:translate(-50%,-40%);opacity:0;pointer-events:none;transition:transform var(--t-sheet) var(--spring),opacity var(--t-base)}
+.device[data-vp=desktop] .sheet[data-on]{transform:translate(-50%,-50%);opacity:1;pointer-events:auto}
+.device[data-vp=phone] .sheet{padding-bottom:36px}
+.sheet[data-on]{transform:none}
+.grabber{width:40px;height:5px;margin:0 auto 12px;border-radius:3px;background:var(--line)}
+.device[data-vp=desktop] .grabber{display:none}
+.sheet h2{font:900 21px/1.2 var(--sans);margin:4px 0 14px}
+.field{display:block;margin-bottom:16px}
+.field span,.label{display:block;font-size:13px;font-weight:800;color:var(--ink-2);margin-bottom:6px}
+.field input{width:100%;min-height:46px;padding:0 14px;border:1.5px solid var(--control-line);border-radius:var(--r-s);background:#fff}
+.from{font-size:13px;color:var(--ink-3);margin:-8px 0 16px}
+.aisle-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.aisle-opt{--hc:var(--tomato);--hc-soft:var(--tomato-soft);position:relative;display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 10px;border:1.5px solid var(--line);border-radius:var(--r-s);background:var(--card);font-size:14px;font-weight:700;text-align:left}
+.aisle-opt input{position:absolute;opacity:0;pointer-events:none}
+.aisle-opt:has(input:checked){border-color:var(--hc);background:var(--hc-soft);color:var(--hc)}
+.aisle-opt:has(input:focus-visible){outline:var(--focus-outline);outline-offset:2px}
+.aisle-opt .auto{margin-left:auto;font-size:10.5px;font-weight:800;color:var(--ink-3);text-transform:uppercase;letter-spacing:.4px}
+.remember{display:flex;gap:10px;align-items:flex-start;margin:16px 0 4px;font-size:14px;color:var(--ink-2);line-height:1.4;cursor:pointer}
+.remember input{width:20px;height:20px;margin:1px 0 0;accent-color:var(--tomato)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;margin-top:16px;border:0;border-radius:var(--r-pill);background:var(--tomato);color:var(--on-tomato);font-weight:800;font-size:15px}
+.btn:hover{background:var(--tomato-press)}
+.btn-row{display:flex;gap:8px;justify-content:center;margin-top:6px}
+.ghost-btn{border:0;background:none;min-height:40px;padding:0 14px;border-radius:var(--r-pill);font-weight:700;color:var(--ink-2)}
+.ghost-btn:hover{background:var(--oat)}
+
+/* Variant D: fix mode */
+.fixbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;margin:14px -6px 0;padding:10px 10px 10px 14px;border-radius:var(--r-m);background:var(--ink);color:#f7ebdd;font-size:14px;box-shadow:var(--e2)}
+.fixbar span{flex:1}
+.fixbar button{border:0;border-radius:var(--r-pill);background:#f7ebdd;color:var(--ink);font-weight:800;min-height:34px;padding:0 14px}
+.sel{flex:none;display:grid;place-items:center;width:26px;height:26px;border:2px solid var(--control-line);border-radius:8px;background:var(--card);color:transparent}
+.shop-item[data-selected] .sel{border-color:var(--tomato);background:var(--tomato);color:#fff}
+.shop-item[data-selected] .shop-row{background:#fdf0ea}
+.aisle-tag{--hc:var(--tomato);--hc-soft:var(--tomato-soft);display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:0 10px 0 6px;margin-right:6px;border:0;border-radius:var(--r-pill);background:var(--hc-soft);color:var(--hc);font-size:12px;font-weight:800;white-space:nowrap}
+.aisle-tag .shop-aisle-icon{width:20px;height:20px;border-radius:6px;background:none}
+.selectbar{position:absolute;left:12px;right:12px;bottom:18px;z-index:30;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 18px;border-radius:var(--r-pill);background:var(--card);box-shadow:var(--e2),0 0 0 1px var(--line);transform:translateY(160%);transition:transform var(--t-sheet) var(--spring)}
+.device[data-vp=phone] .selectbar{bottom:30px}
+.selectbar[data-on]{transform:none}
+.selectbar span{flex:1;font-weight:800}
+.selectbar .btn{width:auto;margin:0;padding:0 18px;min-height:42px}
+
+.done-group summary{list-style:none;cursor:pointer;margin:26px 4px 8px;font:800 15px/1.2 var(--sans);color:var(--ink-2)}
+.done-group summary::-webkit-details-marker{display:none}
+</style>
+</head>
+<body>
+<div class="chrome">
+  <b>Aisle moves</b>
+  <div class="tabs" role="group" aria-label="Variant">
+    <button data-variant="drag">A · Drag between aisles</button>
+    <button data-variant="dock">B · Aisle dock</button>
+    <button data-variant="sheet">C · Move to… sheet</button>
+    <button data-variant="fix">D · Fix aisles mode</button>
+  </div>
+  <div class="vp" role="group" aria-label="Viewport">
+    <button data-vp="desktop">Desktop</button>
+    <button data-vp="phone">Phone</button>
+  </div>
+  <span class="spacer"></span>
+  <span class="rules" id="rules"></span>
+  <button class="reset" id="reset">Reset data</button>
+</div>
+
+<div class="stage">
+  <aside class="notes" id="notes"></aside>
+  <div class="device" id="device">
+    <div class="scroller" id="scroller"><main class="shop-page" id="page"></main></div>
+    <div class="dock" id="dock" aria-hidden="true"></div>
+    <div class="selectbar" id="selectbar"></div>
+    <div class="toast" id="toast" role="status"></div>
+    <div class="scrim" id="scrim"></div>
+    <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title"></div>
+    <div class="ghost" id="ghost" aria-hidden="true"></div>
+    <div class="vh" id="live" aria-live="assertive"></div>
+  </div>
+</div>
+
+<script>
+/* ---------- Icons (lucide-ish) ---------- */
+const P = {
+  carrot:'<path d="M2.27 21.7s9.87-3.5 12.73-6.36a4.5 4.5 0 0 0-6.36-6.37C5.77 11.84 2.27 21.7 2.27 21.7zM8.64 14l-2.05-2.04M15.34 15l-2.46-2.46M22 9s-1.33-2-3.5-2C16.86 7 15 9 15 9s1.33 2 3.5 2S22 9 22 9zM15 2s-2 1.33-2 3.5S15 9 15 9s2-1.84 2-3.5C17 3.33 15 2 15 2z"/>',
+  fish:'<path d="M6.5 12c.94-3.46 4.94-6 8.5-6 3.56 0 6.06 2.54 7 6-.94 3.47-3.44 6-7 6s-7.56-2.53-8.5-6Z"/><path d="M18 12v.5"/><path d="M16 17.93a9.77 9.77 0 0 1 0-11.86"/><path d="M7 10.67C7 8 5.58 5.97 2.73 5.5c-1 1.5-1 5 .23 6.5-1.24 1.5-1.24 5-.23 6.5C5.58 18.03 7 16 7 13.33"/>',
+  milk:'<path d="M8 2h8"/><path d="M9 2v2.789a4 4 0 0 1-.672 2.219l-.656.984A4 4 0 0 0 7 10.212V20a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-9.789a4 4 0 0 0-.672-2.219l-.656-.984A4 4 0 0 1 15 4.788V2"/><path d="M7 15a6.472 6.472 0 0 1 5 0 6.47 6.47 0 0 0 5 0"/>',
+  bread:'<path d="M5 11a4 4 0 0 1 0-8h14a4 4 0 0 1 0 8v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/>',
+  wheat:'<path d="M2 22 16 8"/><path d="M3.47 12.53 5 11l1.53 1.53a3.5 3.5 0 0 1 0 4.94L5 19l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/><path d="M7.47 8.53 9 7l1.53 1.53a3.5 3.5 0 0 1 0 4.94L9 15l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/><path d="M11.47 4.53 13 3l1.53 1.53a3.5 3.5 0 0 1 0 4.94L13 11l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/><path d="M20 2h2v2a4 4 0 0 1-4 4h-2V6a4 4 0 0 1 4-4Z"/>',
+  snow:'<path d="M2 12h20M12 2v20m8-6-4-4 4-4M4 8l4 4-4 4M16 4l-4 4-4-4M8 20l4-4 4 4"/>',
+  spray:'<path d="M3 3h.01M7 5h.01M11 7h.01M3 7h.01M7 9h.01M3 11h.01"/><rect x="15" y="5" width="4" height="4"/><path d="M19 9c2 2 2 4 2 6v5a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-5c0-2 0-4 2-6"/>',
+  basket:'<path d="m15 11-1 9m5-9-4-7M2 11h20m-18.5 0 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4M4.5 15.5h15M5 11l4-7m0 7 1 9"/>',
+  grip:'<circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/>',
+  check:'<path d="M20 6 9 17l-5-5"/>',
+  more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  house:'<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  plus:'<path d="M5 12h14M12 5v14"/>',
+  move:'<path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/>',
+  tag:'<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>',
+  pin:'<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+};
+const icon = (n, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
+
+/* ---------- Data ---------- */
+const CATS = ["Produce","Meat & seafood","Dairy & eggs","Bakery","Pantry","Frozen","Cleaning & household","Other"];
+const META = {
+  Produce:{icon:"carrot",tone:"olive"},"Meat & seafood":{icon:"fish",tone:"sage"},"Dairy & eggs":{icon:"milk",tone:"plum"},
+  Bakery:{icon:"bread",tone:"butter"},Pantry:{icon:"wheat",tone:"butter"},Frozen:{icon:"snow",tone:"sage"},
+  "Cleaning & household":{icon:"spray",tone:"plum"},Other:{icon:"basket",tone:"tomato"},
+};
+// [name, qty, recipe, auto category (real categoriseGrocery output), status]
+const SEED = [
+  ["baby spinach","60 g","Lemon & chickpea pasta","Produce"],
+  ["spring onions","4","Miso-glazed salmon","Produce"],
+  ["cherry tomatoes","300 g","Crispy gnocchi traybake","Produce"],
+  ["garlic","3 cloves","Lemon & chickpea pasta","Produce"],
+  ["garlic","2 cloves","Crispy gnocchi traybake","Produce"],
+  ["eggplant","2","Smoky eggplant & beans","Produce"],
+  ["ginger","2 cm","Miso-glazed salmon","Produce"],
+  ["salmon fillets","2","Miso-glazed salmon","Meat & seafood"],
+  ["chicken thighs","500 g","Sticky chicken","Meat & seafood"],
+  ["butter beans","400 g tin","Smoky eggplant & beans","Dairy & eggs"],
+  ["milk chocolate","100 g","Weekend brownies","Dairy & eggs"],
+  ["parmesan","40 g","Lemon & chickpea pasta","Dairy & eggs"],
+  ["greek yoghurt","200 g","Smoky eggplant & beans","Dairy & eggs"],
+  ["tortillas","8","Fish tacos","Bakery"],
+  ["chickpeas","400 g tin","Lemon & chickpea pasta","Pantry"],
+  ["miso paste","2 tbsp","Miso-glazed salmon","Pantry"],
+  ["firm tofu","300 g","Sticky chicken","Pantry"],
+  ["frozen peas","1 cup","Lemon & chickpea pasta","Frozen"],
+  ["gnocchi","500 g","Crispy gnocchi traybake","Other"],
+  ["dish soap","",null,"Cleaning & household"],
+  ["sourdough loaf","",null,"Bakery","bought"],
+];
+let uid = 0;
+const seed = () => SEED.map(([name, qty, recipe, auto, status]) => ({ id: "i" + ++uid, name, qty, recipe, auto, cat: null, status: status || "needed" }));
+
+const S = {
+  items: seed(), rules: {}, variant: "drag", vp: "desktop", mode: "aisle",
+  fix: false, selected: new Set(), drag: null, kbd: null, toastTimer: 0, suppressClick: false,
+};
+const key = (it) => it.name.toLowerCase();
+const catOf = (it) => it.cat ?? S.rules[key(it)] ?? it.auto;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" })[c]);
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const byId = (id) => S.items.find((i) => i.id === id);
+
+/** Rows: same name + same aisle combine (like aisleGroups), so a row may carry several item ids. */
+function entries(cat) {
+  const map = new Map();
+  for (const it of S.items) {
+    if (it.status !== "needed" || catOf(it) !== cat) continue;
+    const k = key(it);
+    map.set(k, [...(map.get(k) || []), it]);
+  }
+  return [...map.values()];
+}
+
+/* ---------- Render ---------- */
+function render() {
+  const d = $("#device");
+  d.dataset.vp = S.vp; d.dataset.variant = S.variant;
+  $$(".tabs button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.variant === S.variant));
+  $$(".vp button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.vp === S.vp));
+  const n = Object.keys(S.rules).length;
+  $("#rules").textContent = n ? `Household rules: ${Object.entries(S.rules).map(([k, v]) => `${k} → ${v}`).join(", ")}` : "No household rules yet";
+  renderNotes();
+
+  const needed = S.items.filter((i) => i.status === "needed");
+  const total = S.items.length;
+  const left = needed.length;
+  const fixing = S.variant === "fix" && S.fix;
+  const canMove = S.mode === "aisle";
+  let h = `
+    <div class="head">
+      <div><h1>Shopping</h1><p class="sub">From 7 recipes · 1 extra</p></div>
+      ${S.variant === "fix" && canMove ? `<button class="pill-btn" data-act="fix" ${S.fix ? "data-on" : ""}>${icon("tag")} ${S.fix ? "Done" : "Fix aisles"}</button>` : `<button class="pill-btn">${icon("plus")} Recipes</button>`}
+      <button class="icon-btn" aria-label="List options">${icon("more", 20)}</button>
+    </div>
+    <div class="shop-progress"><span><b>${left}</b> left</span><span class="shop-progress-bar"><i style="width:${total ? ((total - left) / total) * 100 : 0}%"></i></span></div>
+    <div class="seg"><button data-act="mode" data-mode="aisle" aria-pressed="${S.mode === "aisle"}">By aisle</button><button data-act="mode" data-mode="recipe" aria-pressed="${S.mode === "recipe"}">By recipe</button></div>`;
+  if (!canMove) h += `<p class="hint">Moving items between aisles only works in By aisle.</p>`;
+  if (fixing) h += `<div class="fixbar"><span>Select items, then choose an aisle. Or tap an aisle tag.</span><button data-act="fix">Done</button></div>`;
+
+  if (S.mode === "aisle") {
+    for (const cat of CATS) {
+      const rows = entries(cat);
+      const m = META[cat];
+      if (!rows.length) {
+        h += `<section class="shop-group slot" data-drop="${esc(cat)}" data-tone="${m.tone}">
+          <div class="shop-aisle" data-tone="${m.tone}"><span class="shop-aisle-icon">${icon(m.icon)}</span><h2>${cat}</h2><span class="shop-aisle-count">0</span></div>
+          <div class="slot-drop">Drop here for ${cat}</div></section>`;
+        continue;
+      }
+      h += `<section class="shop-group" data-drop="${esc(cat)}" data-tone="${m.tone}" aria-labelledby="g-${m.icon}">
+        <div class="shop-aisle" data-tone="${m.tone}"><span class="shop-aisle-icon">${icon(m.icon)}</span><h2 id="g-${m.icon}">${cat}</h2><span class="shop-aisle-count">${rows.reduce((a, r) => a + r.length, 0)}</span></div>
+        <ul class="shop-list">${rows.map((r) => row(r, fixing)).join("")}</ul></section>`;
+    }
+  } else {
+    const groups = new Map();
+    for (const it of needed) groups.set(it.recipe || "Other groceries", [...(groups.get(it.recipe || "Other groceries") || []), it]);
+    for (const [title, its] of groups) {
+      h += `<section class="shop-group"><div class="shop-aisle"><span class="shop-aisle-icon">${icon("bread")}</span><h2>${esc(title)}</h2><span class="shop-aisle-count">${its.length}</span></div>
+        <ul class="shop-list">${its.map((it) => row([it], false, true)).join("")}</ul></section>`;
+    }
+  }
+  const done = S.items.filter((i) => i.status !== "needed");
+  if (done.length) h += `<details class="done-group"><summary>Bought · ${done.length}</summary><ul class="shop-list">${done.map((it) => row([it], false, true)).join("")}</ul></details>`;
+  $("#page").innerHTML = h;
+  renderSelectbar();
+}
+
+function row(its, fixing, plain) {
+  const it = its[0];
+  const ids = its.map((i) => i.id).join(",");
+  const combined = its.length > 1;
+  const qty = combined ? sumQty(its) : it.qty;
+  const moved = catOf(it) !== it.auto;
+  const sub = combined ? `${its.length} recipes` : esc(it.recipe || "Added by you");
+  const movedTag = moved && !plain ? ` · <span class="moved" title="Moved from ${esc(it.auto)}">${icon("pin", 11)} ${S.rules[key(it)] && !it.cat ? "your aisle" : "moved"}</span>` : "";
+  const name = esc(`${qty ? qty + " " : ""}${it.name}`);
+  const m = META[catOf(it)];
+  const showGrip = !plain && S.mode === "aisle" && (S.variant === "drag" || S.variant === "dock");
+  if (fixing) {
+    const sel = its.every((i) => S.selected.has(i.id));
+    return `<li class="shop-item" data-ids="${ids}" ${sel ? "data-selected" : ""}>
+      <div class="shop-row">
+        <label class="shop-tick" data-act="select">
+          <input type="checkbox" class="vh" ${sel ? "checked" : ""} aria-label="Select ${name}">
+          <span class="sel">${icon("check", 14)}</span>
+          <span class="shop-text"><b class="shop-name">${name}</b><small>${sub}${movedTag}</small></span>
+        </label>
+        <button class="aisle-tag" data-tone="${m.tone}" data-act="sheet" aria-label="Aisle for ${name}: ${catOf(it)}. Change">${`<span class="shop-aisle-icon">${icon(m.icon, 13)}</span>`}${S.vp === "phone" ? "" : catOf(it)}</button>
+      </div></li>`;
+  }
+  return `<li class="shop-item" data-ids="${ids}" ${it.status !== "needed" ? "data-done" : ""}>
+    <div class="shop-row">
+      ${showGrip ? `<button class="grip" data-act="grip" aria-label="Move ${name} to another aisle" aria-describedby="grip-help">${icon("grip", 16)}</button>` : ""}
+      <label class="shop-tick" data-act="tick">
+        <span class="shop-check">${icon("check", 16)}</span>
+        <span class="shop-text"><b class="shop-name">${name}</b><small>${sub}${movedTag}</small></span>
+      </label>
+      ${it.status === "needed" ? `<button class="shop-have">${icon("house")}<span>Have it</span></button>` : ""}
+      <button class="icon-btn shop-more" data-act="sheet" aria-label="Actions for ${name}">${icon("more", 18)}</button>
+    </div></li>`;
+}
+function sumQty(its) {
+  const m = its.map((i) => /^([\d.]+)\s*(.*)$/.exec(i.qty));
+  if (m.every((x) => x && x[2] === m[0][2])) return `${m.reduce((a, x) => a + +x[1], 0)} ${m[0][2]}`.trim();
+  return its.map((i) => i.qty).join(" + ");
+}
+
+function renderSelectbar() {
+  const bar = $("#selectbar");
+  const n = S.selected.size;
+  const on = S.variant === "fix" && S.fix && n > 0;
+  bar.toggleAttribute("data-on", on);
+  bar.innerHTML = `<span>${n} selected</span><button class="ghost-btn" data-act="clearsel">Clear</button><button class="btn" data-act="sheetsel">${icon("move")} Move to…</button>`;
+}
+
+/* ---------- Moves ---------- */
+function moveItems(ids, to, { remember = false, quiet = false } = {}) {
+  const its = ids.map(byId).filter(Boolean);
+  const before = its.map((i) => ({ id: i.id, cat: i.cat }));
+  const rulesBefore = { ...S.rules };
+  const from = catOf(its[0]);
+  for (const it of its) it.cat = to === it.auto && !S.rules[key(it)] ? null : to;
+  if (remember) for (const it of its) { S.rules[key(it)] = to; it.cat = null; }
+  render();
+  flash(ids);
+  if (quiet) return;
+  const label = its.length > 1 && new Set(its.map(key)).size > 1 ? `${its.length} items` : its[0].name;
+  const undo = () => { for (const b of before) byId(b.id).cat = b.cat; S.rules = rulesBefore; render(); hideToast(); announce("Move undone"); };
+  const canAlways = !remember && new Set(its.map(key)).size === 1;
+  toast(`Moved <b>${esc(label)}</b> to ${to}`, [
+    ...(canAlways ? [{ label: "Always", cls: "always", fn: () => {
+      S.rules[key(its[0])] = to; for (const it of its) it.cat = null; render();
+      toast(`<b>${esc(its[0].name)}</b> will always go in ${to} for this household`, [{ label: "Undo", fn: undo }]);
+    } }] : []),
+    { label: "Undo", fn: undo },
+  ]);
+  announce(`Moved ${label} from ${from} to ${to}`);
+}
+function flash(ids) {
+  requestAnimationFrame(() => {
+    const li = $$(".shop-item").find((l) => l.dataset.ids.split(",").some((i) => ids.includes(i)));
+    if (!li) return;
+    li.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    li.querySelector(".shop-row").animate([{ background: "var(--butter-soft)" }, { background: "var(--card)" }], { duration: 1400, easing: "ease-out" });
+  });
+}
+function announce(t) { const l = $("#live"); l.textContent = ""; setTimeout(() => (l.textContent = t), 30); }
+
+/* ---------- Toast ---------- */
+function toast(html, actions) {
+  const t = $("#toast");
+  t.innerHTML = `<span>${html}</span>` + actions.map((a, i) => `<button data-i="${i}" class="${a.cls || ""}">${a.label}</button>`).join("");
+  $$("button", t).forEach((b) => (b.onclick = actions[+b.dataset.i].fn));
+  t.setAttribute("data-on", "");
+  clearTimeout(S.toastTimer);
+  S.toastTimer = setTimeout(hideToast, 7000);
+}
+function hideToast() { $("#toast").removeAttribute("data-on"); }
+
+/* ---------- Sheet (Move to… / Edit item) ---------- */
+let sheetReturn = null;
+function openSheet(ids) {
+  const its = ids.map(byId);
+  const it = its[0];
+  const multi = new Set(its.map(key)).size > 1;
+  const current = multi ? null : catOf(it);
+  const isMoved = !multi && its.some((i) => catOf(i) !== i.auto);
+  sheetReturn = document.activeElement;
+  const sh = $("#sheet");
+  sh.innerHTML = `<div class="grabber"></div>
+    <h2 id="sheet-title">${multi ? `Move ${its.length} items` : S.variant === "fix" ? "Move to aisle" : "Edit item"}</h2>
+    ${multi || S.variant === "fix" ? "" : `<label class="field"><span>Item</span><input value="${esc(`${it.qty ? it.qty + " " : ""}${it.name}`)}"></label>${it.recipe ? `<p class="from">From ${esc(it.recipe)}</p>` : ""}`}
+    <span class="label" id="aisle-label">Aisle</span>
+    <div class="aisle-grid" role="radiogroup" aria-labelledby="aisle-label">
+      ${CATS.map((c) => `<label class="aisle-opt" data-tone="${META[c].tone}">
+        <input type="radio" name="aisle" value="${esc(c)}" ${c === current ? "checked" : ""}>
+        <span class="shop-aisle-icon">${icon(META[c].icon)}</span>${c}
+        ${!multi && c === it.auto ? `<span class="auto">Auto</span>` : ""}</label>`).join("")}
+    </div>
+    ${multi ? "" : `<label class="remember"><input type="checkbox" id="remember" ${S.rules[key(it)] ? "checked" : ""}><span>Always put <b>${esc(it.name)}</b> here for this household</span></label>`}
+    <button class="btn" data-act="save">${S.variant === "fix" || multi ? "Move" : "Save"}</button>
+    <div class="btn-row">
+      ${isMoved ? `<button class="ghost-btn" data-act="resetcat">Reset to ${esc(it.auto)}</button>` : ""}
+      <button class="ghost-btn" data-act="close">Cancel</button>
+    </div>`;
+  sh.dataset.ids = ids.join(",");
+  sh.setAttribute("data-on", ""); $("#scrim").setAttribute("data-on", "");
+  setTimeout(() => ($("input:checked", sh) || $("input", sh)).focus({ preventScroll: true }), 60);
+}
+function closeSheet() {
+  $("#sheet").removeAttribute("data-on"); $("#scrim").removeAttribute("data-on");
+  sheetReturn?.focus?.({ preventScroll: true });
+}
+$("#sheet").addEventListener("click", (e) => {
+  const act = e.target.closest("[data-act]")?.dataset.act;
+  const ids = $("#sheet").dataset.ids.split(",");
+  if (act === "close") closeSheet();
+  if (act === "resetcat") {
+    for (const id of ids) { const it = byId(id); it.cat = null; delete S.rules[key(it)]; }
+    closeSheet(); render(); flash(ids); toast(`Back to ${byId(ids[0]).auto}`, []);
+  }
+  if (act === "save") {
+    const to = $("input[name=aisle]:checked", $("#sheet"))?.value;
+    const remember = $("#remember")?.checked;
+    closeSheet();
+    if (!to) return;
+    const it = byId(ids[0]);
+    if (!remember && S.rules[key(it)] && to === S.rules[key(it)]) delete S.rules[key(it)];
+    if (to === catOf(it) && !!remember === !!S.rules[key(it)]) return;
+    S.selected.clear();
+    moveItems(ids, to, { remember });
+  }
+});
+$("#scrim").onclick = closeSheet;
+
+/* ---------- Clicks on the list ---------- */
+$("#device").addEventListener("click", (e) => {
+  if (S.suppressClick) { S.suppressClick = false; e.preventDefault(); e.stopPropagation(); return; }
+  const el = e.target.closest("[data-act]");
+  if (!el || el.closest("#sheet")) return;
+  const li = el.closest(".shop-item");
+  const ids = li?.dataset.ids.split(",");
+  switch (el.dataset.act) {
+    case "tick": e.preventDefault(); for (const id of ids) { const it = byId(id); it.status = it.status === "needed" ? "bought" : "needed"; } render(); break;
+    case "sheet": openSheet(ids); break;
+    case "mode": S.mode = el.dataset.mode; S.fix = false; render(); break;
+    case "fix": S.fix = !S.fix; S.selected.clear(); render(); break;
+    case "select": e.preventDefault(); { const on = !ids.every((i) => S.selected.has(i)); ids.forEach((i) => (on ? S.selected.add(i) : S.selected.delete(i))); render(); } break;
+    case "clearsel": S.selected.clear(); render(); break;
+    case "sheetsel": openSheet([...S.selected]); break;
+  }
+}, true);
+
+/* ---------- Drag (A + B) ---------- */
+const LONG_PRESS = 380;
+let press = null;
+const draggable = () => (S.variant === "drag" || S.variant === "dock") && S.mode === "aisle";
+
+$("#device").addEventListener("pointerdown", (e) => {
+  if (!draggable() || e.button > 0) return;
+  const li = e.target.closest(".shop-item[data-ids]");
+  if (!li || li.closest(".done-group") || e.target.closest(".shop-have,.shop-more")) return;
+  const onGrip = !!e.target.closest(".grip");
+  if (S.vp === "desktop" && !onGrip) return; // desktop: grip only; row stays tap-to-tick
+  press = { li, x: e.clientX, y: e.clientY, id: e.pointerId };
+  if (onGrip) { press.immediate = true; e.preventDefault(); return; }
+  li.setAttribute("data-pressing", "");
+  press.timer = setTimeout(() => { li.removeAttribute("data-pressing"); navigator.vibrate?.(12); startDrag(li, press.x, press.y); }, LONG_PRESS);
+});
+window.addEventListener("pointermove", (e) => {
+  if (S.drag) return moveDrag(e.clientX, e.clientY);
+  if (!press) return;
+  const dist = Math.hypot(e.clientX - press.x, e.clientY - press.y);
+  if (press.immediate && dist > 4) startDrag(press.li, e.clientX, e.clientY);
+  else if (!press.immediate && dist > 8) cancelPress();
+  else { press.x = e.clientX; press.y = e.clientY; }
+});
+window.addEventListener("pointerup", () => { if (S.drag) endDrag(true); cancelPress(); });
+window.addEventListener("pointercancel", () => { if (S.drag) endDrag(false); cancelPress(); });
+// Block native scroll while a touch drag is live.
+window.addEventListener("touchmove", (e) => { if (S.drag) e.preventDefault(); }, { passive: false });
+window.addEventListener("contextmenu", (e) => { if (S.drag || press) e.preventDefault(); });
+function cancelPress() { if (!press) return; clearTimeout(press.timer); press.li.removeAttribute("data-pressing"); press = null; }
+
+function startDrag(li, x, y) {
+  const ids = li.dataset.ids.split(",");
+  const it = byId(ids[0]);
+  const origin = catOf(it);
+  press = null;
+  S.drag = { ids, origin, target: null, li, x, y };
+  li.setAttribute("data-source", "");
+  const dev = $("#device");
+  dev.classList.add("dragging");
+  $(`.shop-group[data-drop="${CSS.escape(origin)}"]`)?.setAttribute("data-origin", "");
+  const g = $("#ghost");
+  g.innerHTML = `<span class="gi">${icon("grip", 16)}</span><span>${esc(li.querySelector(".shop-name").textContent)}<span class="to">Drag to an aisle</span></span>`;
+  g.setAttribute("data-on", "");
+  if (S.variant === "dock") showDock(origin);
+  announce(`Picked up ${it.name}, in ${origin}.`);
+  moveDrag(x, y);
+  autoScroll();
+}
+function moveDrag(x, y) {
+  const d = S.drag; d.x = x; d.y = y;
+  const r = $("#device").getBoundingClientRect();
+  const g = $("#ghost");
+  const pos = `translate(${x - r.left - 20}px, ${y - r.top - 26}px)`;
+  g.style.setProperty("--pos", pos); g.style.transform = pos;
+  const hit = document.elementFromPoint(x, y);
+  const target = S.variant === "dock" ? hit?.closest(".dock-chip")?.dataset.cat : hit?.closest("[data-drop]")?.dataset.drop;
+  setTarget(target && target !== d.origin ? target : null);
+}
+function setTarget(t) {
+  const d = S.drag || S.kbd;
+  if (d.target === t) return;
+  d.target = t;
+  $$("[data-over]").forEach((n) => n.removeAttribute("data-over"));
+  if (t) {
+    $(`.shop-group[data-drop="${CSS.escape(t)}"]`)?.setAttribute("data-over", "");
+    $(`.dock-chip[data-cat="${CSS.escape(t)}"]`)?.setAttribute("data-over", "");
+  }
+  const to = $("#ghost .to");
+  if (to) { to.textContent = t ? `Move to ${t}` : S.variant === "dock" ? "Drop on an aisle below" : "Drag to an aisle"; to.toggleAttribute("data-has", !!t); }
+}
+function endDrag(commit) {
+  const d = S.drag; S.drag = null;
+  cancelAnimationFrame(scrollRaf);
+  $("#device").classList.remove("dragging");
+  $("#ghost").removeAttribute("data-on");
+  $$("[data-over],[data-origin],[data-source]").forEach((n) => { n.removeAttribute("data-over"); n.removeAttribute("data-origin"); n.removeAttribute("data-source"); });
+  hideDock();
+  S.suppressClick = true; setTimeout(() => (S.suppressClick = false), 0);
+  if (commit && d.target) moveItems(d.ids, d.target);
+  else announce("Move cancelled");
+}
+let scrollRaf = 0;
+function autoScroll() {
+  const sc = $("#scroller");
+  const step = () => {
+    if (!S.drag) return;
+    const r = sc.getBoundingClientRect();
+    const bottomEdge = S.variant === "dock" ? r.bottom - $("#dock").offsetHeight : r.bottom;
+    const y = S.drag.y;
+    let v = 0;
+    if (y < r.top + 70) v = -Math.ceil((r.top + 70 - y) / 6);
+    else if (y > bottomEdge - 70 && y < bottomEdge) v = Math.ceil((y - (bottomEdge - 70)) / 6);
+    if (v) { sc.scrollTop += v; moveDrag(S.drag.x, S.drag.y); }
+    scrollRaf = requestAnimationFrame(step);
+  };
+  scrollRaf = requestAnimationFrame(step);
+}
+function showDock(origin) {
+  const dock = $("#dock");
+  dock.innerHTML = `<p>Drop on an aisle</p><div class="dock-grid">${CATS.map((c) => `<div class="dock-chip" data-cat="${esc(c)}" data-tone="${META[c].tone}" ${c === origin ? "data-origin" : ""}><span class="shop-aisle-icon">${icon(META[c].icon)}</span>${c.replace(" & household", "")}</div>`).join("")}</div>`;
+  dock.setAttribute("data-on", "");
+}
+function hideDock() { $("#dock").removeAttribute("data-on"); }
+window.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (S.drag) endDrag(false); else if (S.kbd) endKbd(false); else closeSheet(); } });
+
+/* ---------- Keyboard drag on the grip (A + B): Space/Enter pick up, arrows choose, Space/Enter drop ---------- */
+$("#device").addEventListener("keydown", (e) => {
+  const grip = e.target.closest(".grip");
+  if (!grip) return;
+  if (!S.kbd && (e.key === " " || e.key === "Enter")) {
+    e.preventDefault();
+    const li = grip.closest(".shop-item");
+    const ids = li.dataset.ids.split(",");
+    const origin = catOf(byId(ids[0]));
+    S.kbd = { ids, origin, target: null, li, idx: CATS.indexOf(origin) };
+    grip.setAttribute("data-held", "");
+    li.setAttribute("data-source", "");
+    $("#device").classList.add("kbd");
+    if (S.variant === "dock") showDock(origin);
+    announce(`Picked up ${byId(ids[0]).name}, in ${origin}. Up and down arrows choose an aisle, Space drops, Escape cancels.`);
+  } else if (S.kbd && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+    e.preventDefault();
+    const dir = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1;
+    do S.kbd.idx = (S.kbd.idx + dir + CATS.length) % CATS.length; while (CATS[S.kbd.idx] === S.kbd.origin);
+    const t = CATS[S.kbd.idx];
+    setTarget(t);
+    $(`.shop-group[data-drop="${CSS.escape(t)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    announce(t);
+  } else if (S.kbd && (e.key === " " || e.key === "Enter")) {
+    e.preventDefault(); endKbd(true);
+  } else if (S.kbd && e.key === "Tab") endKbd(false);
+});
+function endKbd(commit) {
+  const k = S.kbd; S.kbd = null;
+  $("#device").classList.remove("kbd");
+  $$("[data-over],[data-source],[data-held]").forEach((n) => { n.removeAttribute("data-over"); n.removeAttribute("data-source"); n.removeAttribute("data-held"); });
+  hideDock();
+  if (commit && k.target) {
+    moveItems(k.ids, k.target);
+    requestAnimationFrame(() => $$(".shop-item").find((l) => l.dataset.ids.includes(k.ids[0]))?.querySelector(".grip")?.focus({ preventScroll: true }));
+  } else announce("Move cancelled");
+}
+
+/* ---------- Notes ---------- */
+const NOTES = {
+  drag: {
+    tag: "Variant A", title: "Drag between aisles",
+    body: `Rows pick up and drop onto any aisle group. While dragging, aisles with nothing in them appear as dashed drop slots so you can move into an aisle that isn't on screen yet.`,
+    try: `<b>Desktop:</b> hover a row, grab the grip on the left. <b>Phone:</b> long-press a row (≈380 ms), then drag. Try <i>butter beans</i> or <i>milk chocolate</i> out of Dairy. <b>Keyboard:</b> Tab to a grip, Space, arrows, Space.`,
+    pros: ["Direct, matches the mental model “put it in the right bucket”", "Same gesture vocabulary as the planner (long press on phone, dnd-kit already a dep)", "Moved rows get a quiet “moved” marker; toast offers Always + Undo"],
+    cons: ["Long lists: target aisle can be a long auto-scroll away", "Long press competes with tap-to-tick and swipe-for-Have-it on the same row", "Needs a non-drag fallback anyway (Variant C) for a11y"],
+  },
+  dock: {
+    tag: "Variant B", title: "Aisle dock",
+    body: `Same pick-up gesture as A, but a dock of all eight aisles slides up from the bottom. Drop on a tile. The list doesn't need to scroll and every aisle is always one short drag away.`,
+    try: `Long-press (phone) or grip-drag (desktop) any row, drop it on a tile. Try <i>gnocchi</i> from Other to Pantry.`,
+    pros: ["Fixed, big targets: works on long lists and one-handed", "Empty aisles are reachable without slot clutter", "Feels native on phone (like iOS share/move sheets)"],
+    cons: ["No in-place reordering inside an aisle (if we ever want it)", "Dock covers the bottom of the list while dragging", "Still needs C as fallback"],
+  },
+  sheet: {
+    tag: "Variant C", title: "Move to… in the item sheet",
+    body: `No drag. The existing row menu sheet gains an Aisle picker (auto-detected aisle labelled), a “Always put X here” checkbox, and Reset when moved. This is the accessible baseline every other variant should also ship.`,
+    try: `Tap ··· on <i>butter beans</i>, pick Pantry, tick Always, Save. Then open it again to see Reset.`,
+    pros: ["Cheapest to build; reuses ItemSheet", "Fully keyboard/screen-reader friendly with zero custom gesture work", "Explicit place to choose item-only vs household rule"],
+    cons: ["Three taps, less discoverable", "One item at a time"],
+  },
+  fix: {
+    tag: "Variant D", title: "Fix aisles mode",
+    body: `A temporary mode for tidying. Rows swap tick for select, each row shows its aisle as a tag. Tap a tag to move one; or select several and Move to… once. Tap and swipe gestures stay untouched outside the mode.`,
+    try: `Tap “Fix aisles”, tap <i>butter beans</i> and <i>milk chocolate</i>, then Move to… → Pantry.`,
+    pros: ["Batch fixes after adding a week of recipes", "Zero gesture conflict with tick/swipe", "Aisle tag makes miscategorisation visible at a glance"],
+    cons: ["Mode switch = extra step, easy to forget it exists", "Less fun than drag in-store"],
+  },
+};
+function renderNotes() {
+  const n = NOTES[S.variant];
+  $("#notes").innerHTML = `<span class="tag">${n.tag}</span><h2>${n.title}</h2><p>${n.body}</p>
+    <div class="try">${n.try}</div>
+    <h3>Good</h3><ul>${n.pros.map((p) => `<li>${p}</li>`).join("")}</ul>
+    <h3>Watch out</h3><ul>${n.cons.map((p) => `<li>${p}</li>`).join("")}</ul>
+    <h3>Shared across variants</h3><ul>
+      <li>Move = this item only. <b>Always</b> (toast or checkbox) = household rule keyed by ingredient name, applied to future adds.</li>
+      <li>Combined rows (e.g. <i>5 cloves garlic</i>) move every source line.</li>
+      <li>By recipe view: moving disabled.</li>
+      <li>Sketch of data: nullable <code>shopping_item.category</code> override + <code>shopping_aisle_rule(household_id, ingredient_key, category)</code>; categoriser falls back to rules before keywords. Generated trip reads the same.</li>
+    </ul>
+    <p id="grip-help" class="vh">Press Space to pick up, arrow keys to choose an aisle, Space to drop.</p>`;
+}
+
+/* ---------- Chrome ---------- */
+$$(".tabs button").forEach((b) => (b.onclick = () => { S.variant = b.dataset.variant; S.fix = false; S.selected.clear(); hideToast(); render(); }));
+$$(".vp button").forEach((b) => (b.onclick = () => { S.vp = b.dataset.vp; render(); }));
+$("#reset").onclick = () => { S.items = seed(); S.rules = {}; S.selected.clear(); S.fix = false; hideToast(); render(); };
+render();
+</script>
+</body>
+</html>
