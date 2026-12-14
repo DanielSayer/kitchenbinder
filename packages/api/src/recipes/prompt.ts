@@ -2,7 +2,7 @@ import { unitIds } from "@prep-sheet/db/ingredients";
 import { ingredientPromptRules } from "./ingredient-data";
 
 const sourceRules = {
-  web: "This is a fetched web page. Extract only the page's main recipe, as a single entry; ignore related, suggested or linked recipes. Only extract an actual complete recipe. Never generate a replacement for a paywall, login, block page or missing recipe. Mark origin imported.",
+  web: "This is a fetched web page. Extract only the page's main recipe, as a single entry; ignore related, suggested or linked recipes. Only extract an actual complete recipe. Never generate a replacement for a paywall, login, block page or missing recipe. When the page has both recipe metadata and visible page text and their ingredient amounts or units disagree, use the visible page's wording. Mark origin imported.",
   input:
     "Pasted recipes have origin imported; recipe requests have origin generated.",
   photo:
