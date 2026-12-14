@@ -15,7 +15,9 @@ import {
   type Unit,
 } from "./ingredients";
 import {
+  type Amount,
   convertAmount,
+  convertQuantity,
   dimensionOf,
   formatAmount,
   formatQuantity,
@@ -162,6 +164,28 @@ function readAlternate(text: string) {
   return { quantity, quantityMax, unit: read.unit, length };
 }
 
+/**
+ * Whether the recipe's own conversion is within half again of ours. Sites'
+ * figures can be far off ("2 tsp (10 g) ground ginger" is nearer 4 g), so
+ * ours wins then. Unknown densities trust the recipe.
+ */
+function plausibleAlternate(
+  written: { quantity: number; unit: Unit },
+  alternate: Amount,
+  item: string | undefined,
+) {
+  if (item === undefined) return true;
+  const ours = convertQuantity(
+    written.quantity,
+    written.unit,
+    alternate.unit,
+    item,
+  );
+  if (!ours) return true;
+  const ratio = alternate.quantity / ours;
+  return ratio <= 1.5 && ratio >= 1 / 1.5;
+}
+
 export type DisplayedQuantity = {
   quantity: string;
   rest: string;
@@ -176,7 +200,11 @@ const spoons = new Set<Unit>(["tsp", "tbsp"]);
  * A line written in both systems ("14 oz / 400 g can") with only the amount
  * in the user's system, as written. Null for other lines.
  */
-function writtenInSystem(line: string, preferences: MeasurePreferences) {
+function writtenInSystem(
+  line: string,
+  preferences: MeasurePreferences,
+  item?: string,
+) {
   const match = line.match(leading);
   if (!match?.[2]) return null;
   const gap = line.slice(match[0].length).match(/^\s*/)?.[0] ?? "";
@@ -189,7 +217,12 @@ function writtenInSystem(line: string, preferences: MeasurePreferences) {
     dimensionOf(read.unit) === "count" ||
     spoons.has(read.unit) ||
     spoons.has(alternate.unit) ||
-    isMetricUnit(read.unit) === isMetricUnit(alternate.unit)
+    isMetricUnit(read.unit) === isMetricUnit(alternate.unit) ||
+    !plausibleAlternate(
+      { quantity: parseQuantity(match[2]), unit: read.unit },
+      alternate,
+      item,
+    )
   )
     return null;
   const rest = line.slice(end + alternate.length);
@@ -212,7 +245,7 @@ export function displayQuantity(
   unit?: Unit | null,
 ): DisplayedQuantity {
   const plain = splitQuantity(
-    writtenInSystem(line, preferences) ?? line,
+    writtenInSystem(line, preferences, ingredient?.item) ?? line,
     factor,
   );
   const parsed = ingredient;
@@ -243,12 +276,20 @@ export function displayQuantity(
   const item = parsed.item;
   const written = after.slice(space.length + read.written);
   const alternate = readAlternate(written);
+  const trusted =
+    alternate !== null &&
+    plausibleAlternate(
+      { quantity: parsed.quantity, unit: parsed.unit },
+      alternate,
+      item,
+    );
   const shown = (target: Unit) => {
     // Prefer the recipe's own figure in the target's system over ours.
     if (
       alternate &&
       target !== parsed.unit &&
-      isMetricUnit(alternate.unit) === isMetricUnit(target)
+      isMetricUnit(alternate.unit) === isMetricUnit(target) &&
+      trusted
     ) {
       const value = convertAmount(
         {

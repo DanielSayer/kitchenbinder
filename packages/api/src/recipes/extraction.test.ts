@@ -5,7 +5,7 @@ import { fetchPage, isPublicAddress, recipeUrl } from "./fetch-page";
 import { sampleRecipe } from "./fixtures";
 
 describe("recipe extraction", () => {
-  it("prefers Recipe JSON-LD within a graph over unrelated page text", () => {
+  it("finds Recipe JSON-LD within a graph", () => {
     const data = {
       "@graph": [
         { "@type": "WebPage" },
@@ -19,10 +19,24 @@ describe("recipe extraction", () => {
     expect(
       JSON.parse(
         extractPage(
-          `<script type="application/ld+json">${JSON.stringify(data)}</script><main>Advertisements</main>`,
+          `<script type="application/ld+json">${JSON.stringify(data)}</script>`,
         ),
       ).name,
     ).toBe("Lemon pasta");
+  });
+  it("keeps the visible page with Recipe JSON-LD, whose amounts can differ", () => {
+    // taste.com.au's metadata says "10.00 gm" where its page says "1 tbsp".
+    const data = {
+      "@type": "Recipe",
+      name: "Gingerbread men",
+      recipeIngredient: ["10.00 gm ground ginger"],
+    };
+    const content = extractPage(
+      `<script type="application/ld+json">${JSON.stringify(data)}</script><nav>Subscribe</nav><main><li>1 tbsp ground ginger</li></main>`,
+    );
+    expect(content).toBe(
+      `Recipe metadata:\n${JSON.stringify(data)}\n\nVisible page text:\n1 tbsp ground ginger`,
+    );
   });
   it("falls back to readable article text when metadata is broken", () => {
     expect(

@@ -21,17 +21,29 @@ function recipeMetadata($: CheerioAPI) {
   }
 }
 
-export function extractPage(html: string) {
-  const $ = load(html);
-  const recipe = recipeMetadata($);
-  if (recipe) return JSON.stringify(recipe).slice(0, 40000);
+function pageText($: CheerioAPI) {
   $("script, style, nav, footer, header, aside, noscript, form").remove();
   const article = $("article, main").first();
   return (article.length ? article : $("body"))
     .text()
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 40000);
+    .trim();
+}
+
+/**
+ * Recipe text for the model: the page's Recipe metadata with its visible
+ * text, since sites' metadata can disagree with the page (taste.com.au lists
+ * "1 tbsp ground ginger" as "10.00 gm"); else the readable text.
+ */
+export function extractPage(html: string) {
+  const $ = load(html);
+  const recipe = recipeMetadata($);
+  if (!recipe) return pageText($).slice(0, 40000);
+  const metadata = JSON.stringify(recipe).slice(0, 25000);
+  const text = pageText($).slice(0, 40000 - metadata.length);
+  return text
+    ? `Recipe metadata:\n${metadata}\n\nVisible page text:\n${text}`
+    : metadata;
 }
 
 // schema.org image: a URL, an ImageObject, or a list of either.
