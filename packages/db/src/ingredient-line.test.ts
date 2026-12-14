@@ -136,6 +136,8 @@ describe("ingredient lines", () => {
     ["3/4 cup (185 ml) orange juice", 1, "metric", "185 ml", " orange juice"],
     ["2 cups (500 ml) beef stock", 1, "imperial", "2 cups", " beef stock"],
     ["1 tbsp (20 ml) oil", 1, "metric", "1 tbsp", " oil"],
+    // Unless it is far from ours: then ours.
+    ["1 cup (10g) plain flour", 1, "metric", "130 g", " plain flour"],
     // Written in both systems: only the user's.
     [
       "14 oz / 400g can crushed tomatoes",
@@ -166,6 +168,16 @@ describe("ingredient lines", () => {
       ).toMatchObject({ quantity, rest });
     },
   );
+
+  it("converts a spoon itself when the recipe's grams are far off", () => {
+    const text = "2 tsp (10g) ground ginger";
+    const shown = displayQuantity(text, 1, line(text).parsed, metric, "g");
+    expect(shown.quantity).toBe("3.5 g");
+    const close = "2 tbsp (16g) cocoa powder";
+    expect(
+      displayQuantity(close, 1, line(close).parsed, metric, "g").quantity,
+    ).toBe("16 g");
+  });
 
   it("uses a unit the cook picked", () => {
     const text = "1 cup plain flour";
