@@ -1,0 +1,14 @@
+[Unit]
+Description=Install a tested Kitchenbinder release
+Wants=network-online.target
+After=network-online.target docker.service nginx.service prep-sheet-nuc.service
+ConditionPathExists=/etc/prep-sheet/nuc-active
+Requires=docker.service nginx.service
+ConditionPathExists=/etc/prep-sheet/nuc-enabled
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/local/sbin/prep-sheet-update deploy
+TimeoutStartSec=40min
+TimeoutStopSec=10min

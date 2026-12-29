@@ -14,6 +14,8 @@ config=${DEPLOY_CONFIG_ROOT:-/etc/prep-sheet}
 backups=${DEPLOY_BACKUP_ROOT:-/var/backups/prep-sheet}
 nginx=${DEPLOY_NGINX_FILE:-/etc/nginx/conf.d/prep-sheet.conf}
 image="ghcr.io/danielsayer/kitchenbinder@$digest"
+target=${DEPLOY_TARGET:-lightsail}
+[[ $target == lightsail || $target == nuc ]] || exit 64
 exec 9>"$config/deployment.lock"
 flock -n 9 || { echo 'Another deployment is running.' >&2; exit 75; }
 temporary=$(mktemp -d "$config/.release-XXXXXXXX")
@@ -127,9 +129,18 @@ for file in runtime.env capacity.env migrate.env backup.env nginx-maintenance.co
   [[ -s "$config/$file" ]]
 done
 [[ -s "$nginx" && -s "$app/deploy/compose.yml" ]]
-docker login ghcr.io -u "$actor" --password-stdin >/dev/null
 previous=$(compose config --images | sort -u)
 [[ -n "$previous" && "$previous" != *$'\n'* ]]
+if [[ $target == nuc && $mode == deploy ]]; then
+  [[ -f "$config/nuc-active" && -f "$config/nuc-enabled" && ! -e "$config/nuc-pending" ]]
+  if [[ $previous == "$image" ]]; then
+    echo "Already configured for $revision."
+    exit 0
+  fi
+fi
+if [[ $target == lightsail ]]; then
+  docker login ghcr.io -u "$actor" --password-stdin >/dev/null
+fi
 docker image inspect "$previous" >/dev/null
 if [[ $mode == deploy ]]; then prune_images "$previous" "$image"; fi
 docker pull "$image"
@@ -138,6 +149,14 @@ actual_revision=$(docker image inspect "$image" --format '{{index .Config.Labels
 docker create --name "$extract_container" "$image" >/dev/null
 docker cp "$extract_container:/app/deploy/compose.yml" "$temporary/compose.yml"
 docker rm "$extract_container" >/dev/null
+if [[ $target == nuc ]]; then
+  # Never execute a Compose file supplied by the registry on this host.
+  [[ -f "$temporary/compose.yml" && ! -L "$temporary/compose.yml" ]]
+  cmp "$temporary/compose.yml" "$app/deploy/compose.yml" || {
+    echo 'Review and install the changed Compose contract locally first.' >&2
+    exit 1
+  }
+fi
 PREP_SHEET_IMAGE="$image" docker compose --project-name deploy \
   --env-file "$config/runtime.env" --env-file "$config/capacity.env" \
   -f "$temporary/compose.yml" config --quiet
@@ -161,6 +180,10 @@ cp "$temporary/runtime.env" "$temporary/compose-before.yml" "$temporary/nginx.co
 printf '%s\n' "$previous" > "$release_record/previous-image"
 printf '%s\n' "$image" > "$release_record/candidate-image"
 
+if [[ $target == nuc ]]; then
+  [[ -f "$config/nuc-active" && -f "$config/nuc-enabled" && ! -e "$config/nuc-pending" ]]
+  printf '%s\n' "$release_record" > "$config/nuc-pending"
+fi
 maintenance=1
 maintenance_on
 # Compose honours the existing 40s web / 200s worker shutdown grace periods.
@@ -205,14 +228,25 @@ temporary.write_text('\n'.join(lines) + '\n')
 temporary.chmod(0o600)
 os.replace(temporary, path)
 PY
-install -m 644 "$temporary/compose.yml" "$app/deploy/compose.yml"
+if [[ $target == lightsail ]]; then
+  install -m 644 "$temporary/compose.yml" "$app/deploy/compose.yml"
+fi
 candidate_started=1
 compose up -d --wait --wait-timeout 150 web worker
 install -m 644 "$temporary/nginx.conf" "$nginx"
 nginx -t
 systemctl reload nginx
-curl --fail --silent --show-error --retry 3 --max-time 20 https://kitchenbinder.app/health/ready >/dev/null
+if [[ $target == nuc ]]; then
+  # Public DNS can still point at the old machine during cutover.
+  status=$(curl --noproxy '*' --silent --show-error --retry 3 --max-time 20 \
+    -H 'Host: kitchenbinder.app' -H 'CF-Connecting-IP: 192.0.2.1' \
+    -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/health/ready)
+  [[ $status == 200 ]]
+else
+  curl --fail --silent --show-error --retry 3 --max-time 20 https://kitchenbinder.app/health/ready >/dev/null
+fi
 printf '%s\n' "$revision" > "$release_record/completed"
 maintenance=0
+if [[ $target == nuc ]]; then rm "$config/nuc-pending"; fi
 prune_images "$image" "$previous" || echo 'Image cleanup needs operator attention; deployment is healthy.' >&2
-echo "Deployed $revision. Both services healthy; public readiness passed."
+echo "Deployed $revision. Both services healthy; $target readiness passed."

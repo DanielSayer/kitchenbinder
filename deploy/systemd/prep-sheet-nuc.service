@@ -1,0 +1,21 @@
+# Review paths and environment before installing. Docker supervises containers;
+# this unit orders full-grace Compose stop before Docker stops during shutdown.
+[Unit]
+Description=Kitchenbinder NUC web and import worker
+ConditionPathExists=/etc/prep-sheet/nuc-active
+ConditionPathExists=!/etc/prep-sheet/nuc-pending
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/prep-sheet
+ExecStart=/usr/bin/docker compose --project-name deploy --env-file /etc/prep-sheet/runtime.env --env-file /etc/prep-sheet/capacity.env -f deploy/compose.yml up --pull never -d --wait --wait-timeout 150 web worker
+ExecStop=/usr/bin/docker compose --project-name deploy --env-file /etc/prep-sheet/runtime.env --env-file /etc/prep-sheet/capacity.env -f deploy/compose.yml --profile monitoring stop
+TimeoutStartSec=180
+TimeoutStopSec=300
+
+[Install]
+WantedBy=multi-user.target

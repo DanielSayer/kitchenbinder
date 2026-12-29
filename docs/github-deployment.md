@@ -1,5 +1,8 @@
 # GitHub build and deployment
 
+This page describes the default Lightsail path. For the opt-in repository
+variable, handover and local timer see [NUC deployment](nuc-deployment.md).
+
 Every push to `master`, including a merged pull request, runs release checks,
 publishes the tested image and automatically deploys it after the checks pass.
 Pull requests run checks only. The required `release-checks` job remains the merge
