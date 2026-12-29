@@ -94,6 +94,8 @@ class ReleaseTests(unittest.TestCase):
             (completed / "completed").write_text("previous-revision")
             (completed / "previous-image").write_text("historical-rollback")
             (completed / "candidate-image").write_text("historical-current")
+            if scenario != "inactive":
+                (config / "nuc-active").touch()
             if scenario != "disabled":
                 (config / "nuc-enabled").touch()
             if scenario == "pending":
@@ -127,6 +129,10 @@ class ReleaseTests(unittest.TestCase):
                     self.assertIn(str(config / "capacity.env"), call)
                     self.assertIn("--project-name", call)
             if target == "nuc":
+                self.assertFalse(any(call[:2] == ["docker", "login"] for call in calls))
+            else:
+                self.assertTrue(any(call[:2] == ["docker", "login"] for call in calls))
+            if target == "nuc":
                 self.assertEqual((config / "nuc-pending").exists(), scenario in ("pending", "nuc_redirect"))
             return result, calls, nginx.read_text(), (config / "runtime.env").read_text()
 
@@ -136,7 +142,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertFalse(any(call[1] in ("pull", "run", "login") or "stop" in call for call in calls))
 
     def test_nuc_guards(self):
-        for scenario in ("disabled", "pending", "changed_compose"):
+        for scenario in ("inactive", "disabled", "pending", "changed_compose"):
             result, calls, _, _ = self.run_release(scenario, target="nuc")
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(any("stop" in call or "run" in call for call in calls))

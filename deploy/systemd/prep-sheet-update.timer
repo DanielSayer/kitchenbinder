@@ -1,9 +1,9 @@
 [Unit]
-Description=Check Kitchenbinder releases every five minutes
+Description=Check Kitchenbinder releases every ten minutes
 
 [Timer]
 OnBootSec=2min
-OnUnitInactiveSec=5min
+OnUnitInactiveSec=10min
 RandomizedDelaySec=30s
 
 [Install]

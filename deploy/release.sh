@@ -132,13 +132,15 @@ done
 previous=$(compose config --images | sort -u)
 [[ -n "$previous" && "$previous" != *$'\n'* ]]
 if [[ $target == nuc && $mode == deploy ]]; then
-  [[ -f "$config/nuc-enabled" && ! -e "$config/nuc-pending" ]]
+  [[ -f "$config/nuc-active" && -f "$config/nuc-enabled" && ! -e "$config/nuc-pending" ]]
   if [[ $previous == "$image" ]]; then
     echo "Already configured for $revision."
     exit 0
   fi
 fi
-docker login ghcr.io -u "$actor" --password-stdin >/dev/null
+if [[ $target == lightsail ]]; then
+  docker login ghcr.io -u "$actor" --password-stdin >/dev/null
+fi
 docker image inspect "$previous" >/dev/null
 if [[ $mode == deploy ]]; then prune_images "$previous" "$image"; fi
 docker pull "$image"
@@ -179,7 +181,7 @@ printf '%s\n' "$previous" > "$release_record/previous-image"
 printf '%s\n' "$image" > "$release_record/candidate-image"
 
 if [[ $target == nuc ]]; then
-  [[ -f "$config/nuc-enabled" && ! -e "$config/nuc-pending" ]]
+  [[ -f "$config/nuc-active" && -f "$config/nuc-enabled" && ! -e "$config/nuc-pending" ]]
   printf '%s\n' "$release_record" > "$config/nuc-pending"
 fi
 maintenance=1

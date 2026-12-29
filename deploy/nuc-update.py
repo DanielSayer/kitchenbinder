@@ -1,26 +1,22 @@
 #!/usr/bin/python3
 """Consume only a successful master push's release record. Run locally as root."""
 
-import io
 import json
 from pathlib import Path
 import re
 import subprocess
 import sys
-import zipfile
+from urllib.request import Request, urlopen
 
 CONFIG = Path("/etc/prep-sheet")
 REPO = "DanielSayer/kitchenbinder"
 
 
-def api(path, *, binary=False):
-    data = subprocess.check_output(
-        ["gh", "api", f"repos/{REPO}/{path}"],
-        env={"GH_TOKEN": (CONFIG / "actions.token").read_text().strip(),
-             "PATH": "/usr/bin:/bin", "HOME": "/nonexistent"},
-        timeout=60,
-    )
-    return data if binary else json.loads(data)
+def api(path):
+    request = Request(f"https://api.github.com/repos/{REPO}/{path}",
+                      headers={"User-Agent": "kitchenbinder-nuc"})
+    with urlopen(request, timeout=30) as response:
+        return json.load(response)
 
 
 def head():
@@ -40,22 +36,18 @@ def candidate(revision):
             or run["event"] != "push" or run["status"] != "completed"
             or run["conclusion"] != "success"):
         return None
-    name = f"nuc-{int(run['run_attempt'])}"
-    artifacts = api(f"actions/runs/{int(run['id'])}/artifacts?name={name}")["artifacts"]
-    if not artifacts:
+    path = f"actions/runs/{int(run['id'])}/attempts/{int(run['run_attempt'])}/jobs"
+    jobs = api(path)["jobs"]
+    releases = [job for job in jobs if job["name"].startswith("NUC ")
+                and job["conclusion"] != "skipped"]
+    if not releases:
         return None  # Lightsail or paused
-    artifact, = artifacts
-    if artifact["name"] != name or artifact["expired"] or artifact["size_in_bytes"] > 4096:
-        raise ValueError("Invalid or expired release artifact")
-    data = api(f"actions/artifacts/{int(artifact['id'])}/zip", binary=True)
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        entry, = archive.infolist()
-        if entry.filename != "release" or entry.file_size > 256:
-            raise ValueError("Invalid release record")
-        record = archive.read(entry).decode("ascii")
-    match = re.fullmatch(revision + r" (sha256:[a-f0-9]{64})\n", record)
-    if not match:
-        raise ValueError("Mismatched release record")
+    release, = releases
+    match = re.fullmatch(r"NUC ghcr\.io/danielsayer/kitchenbinder@(sha256:[a-f0-9]{64})",
+                         release["name"])
+    if (not match or release["head_sha"] != revision or release["status"] != "completed"
+            or release["conclusion"] != "success"):
+        raise ValueError("Invalid release job")
     return match[1]
 
 
@@ -73,12 +65,10 @@ def update(mode):
         return
     if head() != revision:
         raise SystemExit("Superseded release")
-    actor = (CONFIG / "registry.user").read_text().strip()
-    with (CONFIG / "registry.token").open("rb") as token:
-        subprocess.run(["/usr/local/sbin/prep-sheet-release", mode, digest,
-                        revision, actor], stdin=token, check=True,
-                       env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root",
-                            "DEPLOY_TARGET": "nuc"})
+    subprocess.run(["/usr/local/sbin/prep-sheet-release", mode, digest,
+                    revision, "anonymous"], stdin=subprocess.DEVNULL, check=True,
+                   env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root",
+                        "DEPLOY_TARGET": "nuc"})
 
 
 if __name__ == "__main__":

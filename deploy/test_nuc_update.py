@@ -1,10 +1,8 @@
 import importlib.util
-import io
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-import zipfile
 
 spec = importlib.util.spec_from_file_location("update", Path(__file__).with_name("nuc-update.py"))
 update = importlib.util.module_from_spec(spec)
@@ -18,12 +16,11 @@ class UpdateTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         update.CONFIG = Path(directory.name)
-        for name in ("registry.token", "registry.user", "nuc-enabled"):
-            (update.CONFIG / name).write_text("fixture")
+        (update.CONFIG / "nuc-enabled").touch()
         self.run_data = dict(id=123, head_sha=SHA, head_branch="master", event="push",
                              status="completed", conclusion="success", run_attempt=2)
-        self.artifact = dict(id=42, name="nuc-2", expired=False, size_in_bytes=200)
-        self.record = f"{SHA} {DIGEST}\n"
+        self.job = dict(head_sha=SHA, status="completed", conclusion="success",
+                        name=f"NUC ghcr.io/danielsayer/kitchenbinder@{DIGEST}")
         self.heads = [SHA, SHA]
         self.enterContext(patch.object(update, "api", self.api))
         self.invoke = self.enterContext(patch.object(update.subprocess, "run"))
@@ -33,33 +30,25 @@ class UpdateTests(unittest.TestCase):
             return {"object": {"sha": self.heads.pop(0)}}
         if path == f"actions/workflows/ci.yml/runs?branch=master&event=push&head_sha={SHA}&per_page=1":
             return {"workflow_runs": [self.run_data]}
-        if path == "actions/runs/123/artifacts?name=nuc-2":
-            return {"artifacts": [self.artifact] if self.artifact else []}
-        self.assertEqual(path, "actions/artifacts/42/zip")
-        data = io.BytesIO()
-        with zipfile.ZipFile(data, "w") as archive:
-            archive.writestr("release", self.record)
-        return data.getvalue()
+        self.assertEqual(path, "actions/runs/123/attempts/2/jobs")
+        return {"jobs": [self.job]}
+
 
     def test_only_successful_push(self):
         for key in ("event", "conclusion", "head_branch", "head_sha", "status"):
             with patch.dict(self.run_data, {key: "other"}):
                 self.assertIsNone(update.candidate(SHA))
-        self.artifact = None
+        self.job["conclusion"] = "skipped"
         update.update("deploy")
         self.invoke.assert_not_called()
 
-    def test_invalid_record(self):
-        for record in (f"{'c'*40} {DIGEST}\n", f"{SHA} latest\n", self.record * 2):
-            self.record = record
-            with self.assertRaises(ValueError):
+    def test_invalid_job(self):
+        for change in (dict(name="NUC latest"), dict(head_sha="c" * 40),
+                       dict(name=f"NUC ghcr.io/other/repo@{DIGEST}"),
+                       dict(status="queued"), dict(conclusion="failure")):
+            with patch.dict(self.job, change), self.assertRaises(ValueError):
                 update.candidate(SHA)
         self.invoke.assert_not_called()
-
-    def test_wrong_attempt_or_expired(self):
-        for change in (dict(name="nuc-1"), dict(expired=True), dict(size_in_bytes=100000)):
-            with patch.dict(self.artifact, change), self.assertRaises(ValueError):
-                update.candidate(SHA)
 
     def test_superseded(self):
         self.heads[-1] = "c" * 40
@@ -72,11 +61,11 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             update.update("deploy")
         update.update("check")
-        self.assertEqual(self.invoke.call_args.args[0][1:], ["check", DIGEST, SHA, "fixture"])
+        self.assertEqual(self.invoke.call_args.args[0][1:], ["check", DIGEST, SHA, "anonymous"])
 
     def test_deploy(self):
         update.update("deploy")
-        self.assertEqual(self.invoke.call_args.args[0][1:], ["deploy", DIGEST, SHA, "fixture"])
+        self.assertEqual(self.invoke.call_args.args[0][1:], ["deploy", DIGEST, SHA, "anonymous"])
         self.assertEqual(self.invoke.call_args.kwargs["env"]["DEPLOY_TARGET"], "nuc")
 
 

@@ -119,18 +119,20 @@ jobs:
           fi
           echo "image=$reference" >> "$GITHUB_OUTPUT"
           echo "Tested image: \`$reference\`" >> "$GITHUB_STEP_SUMMARY"
-      - name: Record tested digest for the NUC
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.DEPLOY_TARGET == 'nuc'
-        env:
-          IMAGE: ${{ steps.publish.outputs.image }}
-        run: printf '%s %s\n' "$GITHUB_SHA" "${IMAGE##*@}" > "$RUNNER_TEMP/release"
-      - name: Publish NUC release record
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.DEPLOY_TARGET == 'nuc'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: nuc-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/release
-          if-no-files-found: error
+  nuc-release:
+    needs: release-checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.DEPLOY_TARGET == 'nuc'
+    # The public jobs API exposes the exact tested digest without artifact credentials.
+    name: NUC ${{ needs.release-checks.outputs.image }}
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      IMAGE: ${{ needs.release-checks.outputs.image }}
+    steps:
+      - name: Validate immutable release reference
+        run: |
+          [[ "$IMAGE" =~ ^ghcr\.io/danielsayer/kitchenbinder@sha256:[0-9a-f]{64}$ ]]
   deploy:
     needs: release-checks
     if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.deploy) && (vars.DEPLOY_TARGET == '' || vars.DEPLOY_TARGET == 'lightsail')
