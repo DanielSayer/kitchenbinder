@@ -64,7 +64,9 @@ jobs:
         run: pnpm check
       - name: Check release scripts and failure recovery
         run: |
-          bash -n deploy/release.sh deploy/ssh-entry.sh
+          bash -n deploy/release.sh
+          bash -n deploy/ssh-entry.sh
+          python3 -B deploy/test_nuc_update.py
           docker run --rm -v "$PWD:/workspace:ro" -w /workspace python:3.12-slim python3 deploy/test_release.py
       - name: Build web production artifact
         run: pnpm --filter web build
@@ -110,9 +112,21 @@ jobs:
           fi
           echo "image=$reference" >> "$GITHUB_OUTPUT"
           echo "Tested image: \`$reference\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Record tested digest for the NUC
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.DEPLOY_TARGET == 'nuc'
+        env:
+          IMAGE: ${{ steps.publish.outputs.image }}
+        run: printf '%s %s\n' "$GITHUB_SHA" "${IMAGE##*@}" > "$RUNNER_TEMP/release"
+      - name: Publish NUC release record
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.DEPLOY_TARGET == 'nuc'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nuc-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
   deploy:
     needs: release-checks
-    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.deploy)
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.deploy) && (vars.DEPLOY_TARGET == '' || vars.DEPLOY_TARGET == 'lightsail')
     concurrency:
       group: production-deployment
       cancel-in-progress: false
