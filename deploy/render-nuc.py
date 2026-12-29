@@ -28,6 +28,7 @@ elif sys.argv[1:] == ["serving"]:
     # CF-Connecting-IP leaves the peer address unchanged.
     set_real_ip_from 127.0.0.1;
     real_ip_header CF-Connecting-IP;
+    if ($http_x_forwarded_proto = http) { return 308 https://kitchenbinder.app$request_uri; }
     if ($remote_addr = 127.0.0.1) { return 403; }
 """ + locations, end="")
 else:

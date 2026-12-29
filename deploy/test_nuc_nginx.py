@@ -24,9 +24,9 @@ class Upstream(BaseHTTPRequestHandler):
         self.end_headers()
 
 
-def request(address, domain=host, length=0):
+def request(address, domain=host, length=0, scheme='https'):
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
-    headers = {"Host": domain, "X-Forwarded-For": "spoof", "X-Prep-Sheet-Client-IP": "spoof",
+    headers = {"Host": domain, "X-Forwarded-Proto": scheme, "X-Forwarded-For": "spoof", "X-Prep-Sheet-Client-IP": "spoof",
                "X-Prep-Sheet-Proxy-Secret": "spoof", "Content-Length": str(length)}
     if address:
         headers["CF-Connecting-IP"] = address
@@ -79,6 +79,7 @@ http {
             except http.client.RemoteDisconnected:
                 pass
             if mode == "serving":
+                assert request("192.0.2.3", scheme="http") == 308
                 assert request(None) == request("invalid") == 403
                 assert request("192.0.2.3", length=16385) == 413
         finally:
