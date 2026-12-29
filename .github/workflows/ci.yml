@@ -68,6 +68,13 @@ jobs:
           bash -n deploy/ssh-entry.sh
           python3 -B deploy/test_nuc_update.py
           docker run --rm -v "$PWD:/workspace:ro" -w /workspace python:3.12-slim python3 deploy/test_release.py
+      - name: Exercise loopback tunnel origin with disposable nginx
+        run: |
+          cd "$RUNNER_TEMP"
+          sudo apt-get update -qq
+          apt-get download nginx
+          dpkg-deb -x nginx_*.deb nginx-test
+          python3 "$GITHUB_WORKSPACE/deploy/test_nuc_nginx.py" nginx-test/usr/sbin/nginx
       - name: Build web production artifact
         run: pnpm --filter web build
       - name: Check root and every TypeScript package without cached results
