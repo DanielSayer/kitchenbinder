@@ -10,7 +10,7 @@ import unittest
 
 REVISION = "a" * 40
 DIGEST = "sha256:" + "b" * 64
-FAKE = r'''#!/usr/local/bin/python3
+FAKE = r'''#!/usr/bin/env python3
 import json, os, pathlib, sys
 root = pathlib.Path(os.environ['FIXTURE_ROOT'])
 args = sys.argv[1:]
@@ -43,9 +43,9 @@ if name == 'docker':
     if args[:2] == ['image', 'rm'] and scenario == 'cleanup_failure': sys.exit(1)
     if args[:2] == ['image', 'inspect'] and '--format' in args:
         print('c'*40 if scenario == 'wrong_revision' else 'a'*40)
-    if args[0] == 'cp': pathlib.Path(args[-1]).write_text('candidate compose')
+    if args[0] == 'cp': pathlib.Path(args[-1]).write_text('original compose' if scenario.startswith('nuc') else 'candidate compose')
     if args[0] == 'compose':
-        if '--images' in args: print('previous-image')
+        if '--images' in args: print('ghcr.io/danielsayer/kitchenbinder@sha256:' + 'b'*64 if scenario == 'current' else 'previous-image')
         if 'up' in args and scenario in ['health_failure', 'incompatible']:
             if not (root/'start-failed').exists():
                 (root/'start-failed').touch()
@@ -60,13 +60,15 @@ if name == 'docker':
             else:
                 if scenario == 'migration_failure': sys.exit(1)
                 (root/'migrated').touch()
+elif name == 'curl' and scenario.startswith('nuc'):
+    print('302' if scenario == 'nuc_redirect' else '200')
 elif name == 'curl' and scenario == 'public_failure':
     sys.exit(1)
 '''
 
 
 class ReleaseTests(unittest.TestCase):
-    def run_release(self, scenario="success", mode="deploy"):
+    def run_release(self, scenario="success", mode="deploy", target="lightsail"):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             config = root / "config"
@@ -92,6 +94,10 @@ class ReleaseTests(unittest.TestCase):
             (completed / "completed").write_text("previous-revision")
             (completed / "previous-image").write_text("historical-rollback")
             (completed / "candidate-image").write_text("historical-current")
+            if scenario != "disabled":
+                (config / "nuc-enabled").touch()
+            if scenario == "pending":
+                (config / "nuc-pending").touch()
             result = subprocess.run(
                 ["bash", "deploy/release.sh", mode, DIGEST, REVISION, "DanielSayer"],
                 input="temporary-registry-token",
@@ -100,6 +106,7 @@ class ReleaseTests(unittest.TestCase):
                 env={
                     **os.environ,
                     "PATH": str(commands) + ":" + os.environ["PATH"],
+                    "DEPLOY_TARGET": target,
                     "FIXTURE_ROOT": str(root),
                     "SCENARIO": scenario,
                     "DEPLOY_APP_ROOT": str(app),
@@ -119,7 +126,30 @@ class ReleaseTests(unittest.TestCase):
                 if call[:2] == ["docker", "compose"]:
                     self.assertIn(str(config / "capacity.env"), call)
                     self.assertIn("--project-name", call)
+            if target == "nuc":
+                self.assertEqual((config / "nuc-pending").exists(), scenario in ("pending", "nuc_redirect"))
             return result, calls, nginx.read_text(), (config / "runtime.env").read_text()
+
+    def test_current_nuc_digest_is_a_noop(self):
+        result, calls, _, _ = self.run_release("current", target="nuc")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(any(call[1] in ("pull", "run", "login") or "stop" in call for call in calls))
+
+    def test_nuc_guards(self):
+        for scenario in ("disabled", "pending", "changed_compose"):
+            result, calls, _, _ = self.run_release(scenario, target="nuc")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(any("stop" in call or "run" in call for call in calls))
+
+    def test_nuc_probes_local_origin_and_recovers_on_redirect(self):
+        for scenario in ("nuc_success", "nuc_redirect"):
+            result, calls, nginx, runtime = self.run_release(scenario, target="nuc")
+            self.assertEqual(result.returncode == 0, scenario == "nuc_success", result.stderr)
+            self.assertEqual(nginx, "serving")
+            self.assertEqual(DIGEST in runtime, scenario == "nuc_success")
+            probe, = [call for call in calls if call[0] == "curl"]
+            self.assertIn("http://127.0.0.1:8080/health/ready", probe)
+            self.assertIn("Host: kitchenbinder.app", probe)
 
     def test_check_does_not_stop_services_or_touch_database(self):
         result, calls, nginx, runtime = self.run_release(mode="check")
