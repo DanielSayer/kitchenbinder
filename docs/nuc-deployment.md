@@ -7,6 +7,20 @@ No runner, GitHub token, registry password, inbound SSH or router forwarding is
 needed. Protect master and workflow changes. A release executes application and
 migration code with access to their respective secrets.
 
+## Boot readiness
+
+Enable chrony and check that `chronyc waitsync 60 0.1 0 1` succeeds. On each
+start the app unit waits for synchronisation with less than 100 ms remaining
+correction before invoking Compose. If the clock or Compose check fails,
+systemd waits 20 seconds and tries again, up to four starts in 30 minutes.
+The active and pending markers still gate each attempt. Docker may restore
+containers independently after an unclean shutdown.
+
+After exhausting retries, inspect the journal and current health endpoints.
+Correct the underlying issue, then run `systemctl reset-failed prep-sheet-nuc`
+and `systemctl start prep-sheet-nuc` if the unit failed. Avoid restarting
+a healthy unit because its stop action stops the running containers.
+
 ## Deployment switches
 
 Use the **repository** Actions variable `DEPLOY_TARGET`. Unset or `lightsail`
@@ -27,7 +41,7 @@ GitHub success means published. Verify deployment separately in the journal.
 
 Use a reviewed Linux checkout with LF line endings. Run commands from its root
 as root on the NUC. Install Docker CE with Compose v2, Ubuntu nginx with realip,
-host cloudflared, Python 3, curl, util-linux, diffutils and CA certificates.
+host cloudflared, chrony, Python 3, curl, util-linux, diffutils and CA certificates.
 Disable Ubuntu's default nginx site and check for other public listeners.
 Keep inbound public ports closed. Only trusted local processes may reach
 loopback. Keep Docker membership restricted to administrators.
