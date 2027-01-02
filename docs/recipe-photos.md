@@ -2,8 +2,7 @@
 
 Imported recipes get a cover photo copied from the source page. Recipes without
 one (pasted text, generated recipes, photo imports, pages without photos) keep
-the tinted placeholder cover. There are no cover uploads and no backfill of
-existing recipes. Photos uploaded for a photo import are only AI input; see
+the tinted placeholder cover. Owners can also upload replacement covers. Photos uploaded for a photo import are only AI input; see
 [Photo imports](#photo-imports).
 
 ## How a photo is chosen
@@ -74,7 +73,41 @@ dish without a written recipe fails the import.
 
 Uploaded photos are never stored in the bucket or as `recipe.photo`.
 
-## Lightsail setup
+## NUC storage and recovery
+
+For the web and worker set `MEDIA_SOURCE=/srv/kitchenbinder-media`,
+`MEDIA_DIRECTORY=/app/tmp/photos` and `MEDIA_PUBLIC_URL=https://media.kitchenbinder.app`.
+Leave all bucket settings empty. Create the source owned by UID 1000 before
+recreating containers. Both mounts must see the same files. Review and install
+the updated Compose file on the host before enabling a release that changes it.
+
+Install `deploy/nuc-media.conf` in nginx conf.d and route the media hostname
+through cloudflared to `http://127.0.0.1:8081`. Check the SHA-256 of both
+variants for every cover before switching DNS. Keep the public URL unchanged.
+During a move freeze uploads and imports for the final sync, and keep the old
+storage until the new public reads, writes and backup restore all pass.
+
+Install `deploy/nuc-media-backup.mjs` in /opt/prep-sheet/deploy and the
+`prep-sheet-media` service and timer in /etc/systemd/system. Enable the timer
+and check its journal. It copies referenced covers hourly into the separate
+Neon schema `cover_backup`, retaining unreferenced files for 30 days. A missing
+or changed file fails the job. This protects against losing the NUC disk.
+Database loss still needs independent database backups.
+
+Restore the currently referenced covers into an empty directory as root
+on a host with the release image and migration credential. Verify the files
+before replacing the serving directory.
+
+```sh
+dir=$(mktemp -d)
+chown 1000:1000 "$dir"
+image=$(docker inspect --format '{{.Image}}' deploy-web-1)
+docker run --rm --env-file /etc/prep-sheet/migrate.env -v "$dir:/media" \
+  -v /opt/prep-sheet/deploy/nuc-media-backup.mjs:/backup.mjs:ro \
+  "$image" node /backup.mjs restore
+```
+
+## Optional Lightsail setup
 
 1. Create a Lightsail bucket in the host's region. Set **Access permissions** to
    *Public (read-only)* for all objects.
