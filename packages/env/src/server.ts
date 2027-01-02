@@ -45,7 +45,7 @@ export const env = createEnv({
     POLAR_PRO_PRODUCT_ID: z.uuid().optional(),
     POLAR_SERVER: z.enum(["sandbox", "production"]).optional(),
     OPENAI_MODEL: z.string().trim().default(providerConfiguration.model),
-    // S3-compatible bucket for recipe photos. Unset skips photo copying.
+    MEDIA_DIRECTORY: z.string().trim().min(1).optional(),
     MEDIA_BUCKET: z.string().trim().optional(),
     MEDIA_REGION: z.string().trim().optional(),
     // Only for non-AWS endpoints such as a local MinIO.

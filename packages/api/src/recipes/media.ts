@@ -17,6 +17,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { ownedRecipe } from "../households/access";
 import { fetchImage } from "./fetch-page";
+import { localPhotos } from "./local-photos";
 
 // The worker is memory capped; process one image at a time without caching.
 sharp.cache(false);
@@ -27,7 +28,8 @@ const prefix = "recipes/";
 const sweepGraceMs = 24 * 60 * 60 * 1000;
 const photoFormats = new Set(["jpeg", "png", "webp", "gif", "heif"]);
 
-type Media = { client: S3Client; bucket: string; publicUrl: string };
+type Bucket = { client: S3Client; bucket: string; publicUrl: string };
+type Media = Bucket | ReturnType<typeof localPhotos>;
 let media: Media | null | undefined;
 
 export function mediaStorage(): Media | null {
@@ -40,6 +42,14 @@ export function mediaStorage(): Media | null {
     MEDIA_PUBLIC_URL: publicUrl,
     MEDIA_ENDPOINT: endpoint,
   } = env;
+  if (env.MEDIA_DIRECTORY) {
+    if (bucket || !publicUrl)
+      throw new Error(
+        "Local photos require MEDIA_PUBLIC_URL and no MEDIA_BUCKET",
+      );
+    media = localPhotos(env.MEDIA_DIRECTORY, publicUrl);
+    return media;
+  }
   media =
     bucket && region && accessKeyId && secretAccessKey && publicUrl
       ? {
@@ -111,16 +121,22 @@ async function storePhoto(
 ): Promise<RecipePhoto> {
   const photo = await processPhoto(body);
   const key = `${prefix}${recipeId}/${randomUUID()}`;
-  for (const variant of photo.variants)
+  for (const variant of photo.variants) {
+    const object = `${key}-${variant.width}.webp`;
+    if ("write" in storage) {
+      await storage.write(object, variant.body);
+      continue;
+    }
     await storage.client.send(
       new PutObjectCommand({
         Bucket: storage.bucket,
-        Key: `${key}-${variant.width}.webp`,
+        Key: object,
         Body: variant.body,
         ContentType: "image/webp",
         CacheControl: "public, max-age=31536000, immutable",
       }),
     );
+  }
   return {
     key,
     url: `${storage.publicUrl}/${key}`,
@@ -191,6 +207,7 @@ function photoObjects(key: string) {
 }
 
 async function deleteKeys(storage: Media, keys: string[]) {
+  if ("remove" in storage) return storage.remove(keys);
   for (let start = 0; start < keys.length; start += 1000)
     await storage.client.send(
       new DeleteObjectsCommand({
@@ -213,17 +230,9 @@ export async function sweepRecipeMedia(now = Date.now()) {
   if (!storage) return { scanned: 0, deleted: 0 };
   let scanned = 0;
   let deleted = 0;
-  let token: string | undefined;
-  do {
-    const page = await storage.client.send(
-      new ListObjectsV2Command({
-        Bucket: storage.bucket,
-        Prefix: prefix,
-        ContinuationToken: token,
-      }),
-    );
-    token = page.IsTruncated ? page.NextContinuationToken : undefined;
-    const objects = (page.Contents ?? []).flatMap(({ Key, LastModified }) =>
+  const pages = "pages" in storage ? storage.pages() : bucketPages(storage);
+  for await (const contents of pages) {
+    const objects = contents.flatMap(({ Key, LastModified }) =>
       Key && LastModified && now - LastModified.getTime() > sweepGraceMs
         ? [{ object: Key, key: Key.replace(/-\d+\.webp$/, "") }]
         : [],
@@ -245,6 +254,21 @@ export async function sweepRecipeMedia(now = Date.now()) {
       .map(({ object }) => object);
     await deleteKeys(storage, orphaned);
     deleted += orphaned.length;
-  } while (token);
+  }
   return { scanned, deleted };
+}
+
+async function* bucketPages(storage: Bucket) {
+  let token: string | undefined;
+  do {
+    const page = await storage.client.send(
+      new ListObjectsV2Command({
+        Bucket: storage.bucket,
+        Prefix: prefix,
+        ContinuationToken: token,
+      }),
+    );
+    token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    yield page.Contents ?? [];
+  } while (token);
 }
