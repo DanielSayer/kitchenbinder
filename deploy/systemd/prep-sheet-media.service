@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up Kitchenbinder covers to Neon
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/prep-sheet
+ExecStart=/bin/bash -ec 'image=$(docker inspect --format "{{.Image}}" deploy-web-1); exec docker run --rm --memory 192m --env-file /etc/prep-sheet/migrate.env -v /srv/kitchenbinder-media:/media:ro -v /opt/prep-sheet/deploy/nuc-media-backup.mjs:/backup.mjs:ro "$$image" node /backup.mjs backup'
+TimeoutStartSec=15min
