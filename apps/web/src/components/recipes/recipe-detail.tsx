@@ -37,6 +37,7 @@ import { FavouriteButton } from "./favourite-button";
 import { ingredientKeys, useIngredientProgress } from "./ingredient-progress";
 import { RecipeActionsSheet } from "./recipe-actions-sheet";
 import { RecipeBody } from "./recipe-body";
+import { refreshAfterRecipeDelete } from "./recipe-cache";
 import {
   readRecipeDraft,
   recipeDraftKey,
@@ -159,7 +160,7 @@ export function RecipeDetail({ id }: { id: string }) {
             : "Recipe deleted",
           { duration: 8000, onUndo: () => restore.mutate({ id }) },
         );
-        await queryClient.invalidateQueries();
+        await refreshAfterRecipeDelete(queryClient, trpc, id);
       },
       onError: (error) => toast.error(error.message),
     }),
